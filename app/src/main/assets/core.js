@@ -21,12 +21,83 @@
   }
 
   var DEVICES = {
-    pc:      { name: 'Системный блок ПК', icon: '🖥️', base: 45 },
-    laptop:  { name: 'Ноутбук',            icon: '💻', base: 50 },
-    console: { name: 'Игровая приставка',  icon: '🎮', base: 45 },
-    cam:     { name: 'Цифровая камера',    icon: '📷', base: 40 },
-    film:    { name: 'Плёночная камера',   icon: '🎞️', base: 40 },
-    radio:   { name: 'Радиоприёмник',      icon: '📻', base: 30 }
+    pc:      { name: 'Системный блок ПК',    icon: '🖥️', base: 45 },
+    laptop:  { name: 'Ноутбук MSI',          icon: '💻', base: 50 },
+    console: { name: 'Приставка PS4',        icon: '🎮', base: 45 },
+    cam:     { name: 'Камера Fujifilm X100', icon: '📷', base: 40 },
+    film:    { name: 'Плёночная Praktica',   icon: '🎞️', base: 40 },
+    radio:   { name: 'Радиоприёмник Perfeo', icon: '📻', base: 30 }
+  };
+
+  /* ---------- шаблоны устройств: какие снимаемые модули в них есть ---------- */
+  function M(id, name, kind, fast, o) {
+    o = o || {};
+    return { id: id, name: name, kind: kind, fast: fast, fixed: !!o.fixed, blocked: o.blocked || [] };
+  }
+  var TPL = {
+    pc: { cover: 4, coverName: 'Стеклянная боковая крышка', top: 6, bottom: 3, mods: [
+      M('gpu', 'Видеокарта', 'module', 2),
+      M('ram', 'Планки ОЗУ', 'module', 2),
+      M('cooler', 'Кулер процессора', 'fan', 4),
+      M('cpu', 'Процессор', 'chip', 0, { fixed: true, blocked: ['cooler'] }),
+      M('hdd', 'Жёсткий диск', 'module', 4),
+      M('psu', 'Блок питания', 'module', 4),
+      M('jack', 'Разъём питания', 'conn', 2),
+      M('cmos', 'Батарейка CMOS', 'cell', 0, { fixed: true }),
+      M('board', 'Материнская плата', 'board', 6, { blocked: ['gpu', 'ram', 'cooler'] })
+    ] },
+    laptop: { cover: 8, coverName: 'Нижняя крышка', top: 6, bottom: 3, mods: [
+      M('bat', 'Аккумулятор', 'cell', 3),
+      M('hdd', 'Накопитель SSD', 'module', 1),
+      M('ram', 'Планки ОЗУ', 'module', 2),
+      M('cooler', 'Система охлаждения', 'fan', 6),
+      M('cpu', 'Процессор', 'chip', 0, { fixed: true, blocked: ['cooler'] }),
+      M('gpu', 'Видеочип', 'module', 0, { fixed: true, blocked: ['cooler'] }),
+      M('spk', 'Динамики', 'spk', 2),
+      M('flex', 'Шлейф экрана', 'cable', 1),
+      M('ribbon', 'Шлейф клавиатуры', 'cable', 1),
+      M('jack', 'Разъём питания', 'conn', 2),
+      M('cmos', 'Батарейка CMOS', 'cell', 0, { fixed: true }),
+      M('board', 'Материнская плата', 'board', 8, { blocked: ['bat', 'ram', 'hdd', 'cooler', 'spk', 'flex', 'ribbon', 'jack'] })
+    ] },
+    console: { cover: 3, coverName: 'Верхняя крышка', top: 6, bottom: 3, mods: [
+      M('hdd', 'Жёсткий диск 2.5"', 'module', 2),
+      M('drive', 'Привод Blu-ray', 'module', 3),
+      M('psu', 'Блок питания', 'module', 3),
+      M('cooler', 'Вентилятор с радиатором', 'fan', 4),
+      M('cpu', 'Процессор APU', 'chip', 0, { fixed: true, blocked: ['cooler'] }),
+      M('ram', 'Память GDDR5', 'module', 0, { fixed: true }),
+      M('jack', 'Разъём питания', 'conn', 2),
+      M('cmos', 'Батарейка', 'cell', 0, { fixed: true }),
+      M('spk', 'Динамик', 'spk', 1),
+      M('ribbon', 'Шлейф передней панели', 'cable', 1),
+      M('board', 'Материнская плата', 'board', 7, { blocked: ['hdd', 'drive', 'psu', 'cooler', 'jack', 'spk', 'ribbon'] })
+    ] },
+    cam: { cover: 4, coverName: 'Задняя панель с экраном', top: 5, bottom: 2, mods: [
+      M('batt', 'Отсек батареи', 'conn', 2),
+      M('sensor', 'Матрица', 'sensor', 4),
+      M('lens', 'Объектив', 'lens', 3, { blocked: ['sensor'] }),
+      M('shutter', 'Кнопка спуска', 'btn', 1),
+      M('spk', 'Динамик и микрофон', 'spk', 1),
+      M('flex', 'Шлейф экрана', 'cable', 1),
+      M('ribbon', 'Шлейф кнопок', 'cable', 1),
+      M('board', 'Основная плата', 'board', 5, { blocked: ['batt', 'flex', 'ribbon', 'spk'] })
+    ] },
+    film: { cover: 3, coverName: 'Нижняя крышка', top: 3, bottom: 2, mods: [
+      M('lens', 'Объектив Tessar', 'lens', 2),
+      M('shutter', 'Кнопка спуска', 'btn', 1),
+      M('filmjam', 'Механизм протяжки плёнки', 'module', 3),
+      M('ribbon', 'Проводка экспонометра', 'cable', 1),
+      M('board', 'Плата экспонометра', 'board', 3, { blocked: ['ribbon'] })
+    ] },
+    radio: { cover: 4, coverName: 'Задняя панель', top: 5, bottom: 3, mods: [
+      M('batt', 'Отсек батареи', 'conn', 2),
+      M('spk', 'Динамик', 'spk', 4),
+      M('jack', 'Разъём USB', 'conn', 2),
+      M('psu', 'Модуль питания', 'module', 2),
+      M('ribbon', 'Шлейф дисплея', 'cable', 1),
+      M('board', 'Плата радио', 'board', 4, { blocked: ['batt', 'spk', 'jack', 'psu', 'ribbon'] })
+    ] }
   };
 
   var KIND_OK = {
@@ -76,7 +147,7 @@
     F('psu', 'Сгоревший блок питания', 'Блок питания', 'module', ['pc', 'console', 'radio'], 'burnt', 'Не включается, пахнет гарью', 40, true, null, '0 В на выходе (ожидалось 12 В)', 50),
     F('caps', 'Вздувшиеся конденсаторы', 'Конденсатор', 'cap', ELEC, 'bloat', 'Включается и сразу гаснет', 8, true, null, 'Ёмкость 12 мкФ (ожидалось 470)', 20),
     F('fuse', 'Перегоревший предохранитель', 'Предохранитель', 'fuse', ELEC, 'burnt', 'Полностью мёртвый, ни огонька', 3, true, null, 'Обрыв (∞ Ом)', 12, 0.1),
-    F('battc', 'Окислившиеся контакты батареи', 'Контакты батареи', 'conn', ['cam', 'film', 'radio', 'console'], 'corrode', 'Не держит заряд, то включается, то нет', 12, false, 2, 'Сопротивление 48 Ом (норма 0.1)', 10),
+    F('battc', 'Окислившиеся контакты батареи', 'Контакты батареи', 'conn', ['cam', 'radio'], 'corrode', 'Не держит заряд, то включается, то нет', 12, false, 2, 'Сопротивление 48 Ом (норма 0.1)', 10),
     F('jack', 'Сломанный разъём питания', 'Разъём питания', 'conn', ['pc', 'laptop', 'console', 'radio'], 'none', 'Шнур болтается, питание пропадает', 12, true, null, 'Нет контакта (обрыв)', 18, 0.1),
     F('trans', 'Сгоревший транзистор', 'Транзистор', 'trans', ELEC, 'burnt', 'Сильно греется, запах гари', 5, true, null, 'Короткое замыкание (0 Ом)', 18),
     F('res', 'Сгоревший резистор', 'Резистор', 'res', ELEC, 'burnt', 'Не включается', 2, true, null, 'Сопротивление ∞ (норма 10 кОм)', 12, 0.05),
@@ -87,20 +158,31 @@
     F('paste', 'Засохшая термопаста', 'Процессор', 'chip', PCL, 'dust', 'Выключается через минуту работы', 45, false, 6, 'Температура 98°C (норма 55°C)', 20),
     F('fan', 'Забитый пылью кулер', 'Кулер', 'fan', PCL, 'dust', 'Страшно шумит и перегревается', 15, false, 0, 'Вращение заблокировано пылью', 10),
     F('hdd', 'Сломанный жёсткий диск', 'Жёсткий диск', 'module', PCL, 'none', 'Стучит и не загружается', 50, false, null, 'Не отвечает, слышны щелчки', 38),
-    F('gpu', 'Сгоревшая видеокарта', 'Видеокарта', 'module', PCL, 'burnt', 'Нет картинки на экране', 90, true, null, 'Нет сигнала, короткое на питании', 55),
+    F('gpu', 'Сгоревшая видеокарта', 'Видеокарта', 'module', ['pc', 'laptop'], 'burnt', 'Нет картинки на экране', 90, true, null, 'Нет сигнала, короткое на питании', 55),
     F('cmos', 'Севшая батарейка CMOS', 'Батарейка CMOS', 'cell', PCL, 'none', 'Сбивается время, не сохраняет настройки', 2, false, null, 'Напряжение 0.4 В (норма 3.0)', 8),
     F('lens', 'Заклинивший объектив', 'Объектив', 'lens', ['cam', 'film'], 'dust', 'Объектив не выдвигается', 45, false, 4, 'Механизм заклинило, мотор гудит', 24),
     F('sensor', 'Грязная матрица', 'Матрица', 'sensor', ['cam'], 'dust', 'Пятна на снимках или чёрный кадр', 80, false, 5, 'Сигнал матрицы искажён', 40),
     F('shutter', 'Сломанная кнопка спуска', 'Кнопка спуска', 'btn', ['cam', 'film'], 'none', 'Не делает снимок', 6, true, null, 'Нет замыкания при нажатии', 12),
-    F('leak', 'Утечка из батарейного отсека', 'Батарейный отсек', 'conn', ['cam', 'film', 'radio'], 'corrode', 'Белый налёт у батареек', 14, false, 3, 'Налёт, сопротивление 200 Ом', 14),
+    F('leak', 'Утечка из батарейного отсека', 'Батарейный отсек', 'conn', ['cam', 'radio'], 'corrode', 'Белый налёт у батареек', 14, false, 3, 'Налёт, сопротивление 200 Ом', 14),
     F('filmjam', 'Застрявшая плёнка', 'Механизм плёнки', 'module', ['film'], 'none', 'Кадр не прокручивается', 30, false, 0, 'Механизм заклинило', 16),
     F('spk', 'Перегоревший динамик', 'Динамик', 'spk', ['radio', 'cam', 'console', 'laptop'], 'none', 'Нет звука', 10, true, null, 'Обрыв катушки', 12),
-    F('flex', 'Трещина в шлейфе экрана', 'Шлейф экрана', 'cable', ['laptop', 'cam', 'console'], 'none', 'Полосы на экране или нет изображения', 25, false, null, 'Обрыв линий данных', 22),
+    F('flex', 'Трещина в шлейфе экрана', 'Шлейф экрана', 'cable', ['laptop', 'cam'], 'none', 'Полосы на экране или нет изображения', 25, false, null, 'Обрыв линий данных', 22),
     F('ribbon', 'Окислившиеся шлейфы', 'Шлейф', 'cable', ALL, 'corrode', 'Глючит, сигнал пропадает', 15, false, 3, 'Сопротивление растёт, нестабильно', 12),
     F('mold', 'Грязь и плесень внутри', 'Плата в плесени', 'board', ALL, 'mold', 'Внутри всё в плесени, не включается', 70, false, 8, 'Утечка по плесени между дорожками', 16)
   ];
+  /* где находится неисправная деталь: id модуля или сторона платы */
+  var AT = {
+    psu: 'psu', caps: 'board:top', fuse: 'board:top', battc: 'batt', jack: 'jack', trans: 'board:top',
+    res: 'board:top', track: 'board:bottom', cold: 'board:bottom', liquid: 'board:top', ram: 'ram',
+    paste: 'cpu', fan: 'cooler', hdd: 'hdd', gpu: 'gpu', cmos: 'cmos', lens: 'lens', sensor: 'sensor',
+    shutter: 'shutter', leak: 'batt', filmjam: 'filmjam', spk: 'spk', flex: 'flex', ribbon: 'ribbon', mold: 'board:top'
+  };
   var FAULT_BY_ID = {};
-  FAULTS.forEach(function (f) { FAULT_BY_ID[f.id] = f; });
+  FAULTS.forEach(function (f) {
+    var a = AT[f.id].split(':');
+    f.at = a[0]; f.face = a[1] || null;
+    FAULT_BY_ID[f.id] = f;
+  });
 
   var FILLERS = [
     { n: 'Конденсатор', k: 'cap', p: 'C' }, { n: 'Резистор', k: 'res', p: 'R' },
@@ -122,39 +204,66 @@
   };
 
   function newState() {
-    return { money: 60, day: 1, upg: { iron: 0, meter: 0 }, inv: [], done: 0, offers: [], job: null, seq: 1 };
+    return { money: 60, day: 1, upg: { iron: 0, meter: 0 }, inv: [], done: 0, offers: [], job: null, seq: 1, ver: 2 };
+  }
+
+  function faultAvailable(f, devKey) {
+    if (f.dev.indexOf(devKey) < 0) return false;
+    if (f.at === 'board') return true;
+    return TPL[devKey].mods.some(function (m) { return m.id === f.at; });
+  }
+
+  function partName(rng, f) {
+    var nm = f.label;
+    if (f.kind === 'cap' || f.kind === 'res' || f.kind === 'trans' || f.kind === 'fuse') {
+      nm += ' ' + (f.kind === 'cap' ? 'C' : f.kind === 'res' ? 'R' : f.kind === 'fuse' ? 'F' : 'Q') + (10 + Math.floor(rng() * 80));
+    }
+    return nm;
   }
 
   function genJob(rng, day, id) {
-    var dev = pick(rng, Object.keys(DEVICES));
-    var pool = FAULTS.filter(function (f) { return f.dev.indexOf(dev) >= 0; });
+    var devKey = pick(rng, Object.keys(DEVICES));
+    var tpl = TPL[devKey];
+    var pool = FAULTS.filter(function (f) { return faultAvailable(f, devKey); });
     var n = rng() < Math.min(0.12 + day * 0.03, 0.45) ? 2 : 1;
-    var faults = [];
-    while (faults.length < n) {
+    var faults = [], used = {}, tries = 0;
+    while (faults.length < n && tries++ < 80) {
       var f = pick(rng, pool);
-      if (faults.indexOf(f) < 0) faults.push(f);
+      var key = f.at === 'board' ? 'b:' + f.id : f.at;
+      if (used[key]) continue;
+      used[key] = 1;
+      faults.push(f);
     }
     var parts = [];
-    var counter = 1;
-    faults.forEach(function (f) {
-      var nm = f.label;
-      if (f.kind === 'cap' || f.kind === 'res' || f.kind === 'trans' || f.kind === 'fuse') nm += ' ' + (f.kind === 'cap' ? 'C' : f.kind === 'res' ? 'R' : f.kind === 'fuse' ? 'F' : 'Q') + (10 + Math.floor(rng() * 80));
-      parts.push({ id: 'p' + (counter++), name: nm, kind: f.kind, faultId: f.id, status: 'broken' });
+    tpl.mods.forEach(function (m) {
+      var p = { id: m.id, name: m.name, kind: m.kind, faultId: null, status: 'ok', mod: true, slot: m.id,
+        face: null, fast: m.fast, gone: [], removed: false, fixed: m.fixed, blocked: m.blocked.slice() };
+      var ff = faults.filter(function (x) { return x.at === m.id && !x.face; })[0];
+      if (ff) { p.faultId = ff.id; p.status = 'broken'; }
+      parts.push(p);
+    });
+    var cnt = 1, topN = tpl.top, botN = tpl.bottom;
+    faults.filter(function (x) { return x.at === 'board'; }).forEach(function (x) {
+      parts.push({ id: 'c' + (cnt++), name: partName(rng, x), kind: x.kind, faultId: x.id, status: 'broken', mod: false, slot: 'board', face: x.face });
+      if (x.face === 'top') topN--; else botN--;
     });
     var fillers = shuffle(rng, FILLERS);
-    var fillCount = 9 - faults.length;
-    for (var i = 0; i < fillCount; i++) {
+    var i;
+    for (i = 0; i < topN; i++) {
       var fl = fillers[i % fillers.length];
-      parts.push({ id: 'p' + (counter++), name: fl.n + ' ' + fl.p + (1 + Math.floor(rng() * 40)), kind: fl.k, faultId: null, status: 'ok' });
+      parts.push({ id: 'c' + (cnt++), name: fl.n + ' ' + fl.p + (1 + Math.floor(rng() * 40)), kind: fl.k, faultId: null, status: 'ok', mod: false, slot: 'board', face: 'top' });
     }
-    parts = shuffle(rng, parts);
+    for (i = 0; i < botN; i++) {
+      parts.push({ id: 'c' + (cnt++), name: 'Контакты пайки ' + (1 + Math.floor(rng() * 40)), kind: 'conn', faultId: null, status: 'ok', mod: false, slot: 'board', face: 'bottom' });
+    }
     var value = 0;
-    faults.forEach(function (f) { value += f.value; });
-    var reward = Math.round((DEVICES[dev].base + value * 2.1) * (0.9 + rng() * 0.25));
+    faults.forEach(function (x) { value += x.value; });
+    var reward = Math.round((DEVICES[devKey].base + value * 2.1) * (0.9 + rng() * 0.25));
     return {
-      id: id, dev: dev, devName: DEVICES[dev].name, icon: DEVICES[dev].icon,
-      note: faults.map(function (f) { return f.symptom; }).join('. Ещё: '),
-      parts: parts, reward: reward, nFaults: n, dirt: 1, screws: 0, stage: 'clean', spent: 0, find: null
+      id: id, dev: devKey, devName: DEVICES[devKey].name, icon: DEVICES[devKey].icon,
+      note: faults.map(function (x) { return x.symptom; }).join('. Ещё: '),
+      parts: parts, reward: reward, nFaults: faults.length, dirt: 1, stage: 'clean', spent: 0, find: null,
+      coverFast: tpl.cover, coverName: tpl.coverName, coverGone: [], coverOff: false, flip: false
     };
   }
 
@@ -170,6 +279,54 @@
     if (idx < 0) return false;
     S.job = S.offers.splice(idx, 1)[0];
     return true;
+  }
+
+  /* ---------- разборка ---------- */
+  function modById(job, id) {
+    for (var i = 0; i < job.parts.length; i++) if (job.parts[i].mod && job.parts[i].id === id) return job.parts[i];
+    return null;
+  }
+  function blockers(job, part) {
+    return (part.blocked || []).filter(function (id) { var m = modById(job, id); return m && !m.removed; });
+  }
+  function names(job, ids) { return ids.map(function (id) { return modById(job, id).name; }).join(', '); }
+
+  /* можно ли крутить крепления этого модуля */
+  function canUnscrew(job, part) {
+    if (!job.coverOff || !part.mod || part.removed) return false;
+    return blockers(job, part).length === 0;
+  }
+  function unscrewCover(job, idx) {
+    if (job.coverGone.indexOf(idx) < 0) job.coverGone.push(idx);
+    if (job.coverGone.length >= job.coverFast) { job.coverOff = true; return true; }
+    return false;
+  }
+  function unscrewPart(job, part, idx) {
+    if (part.gone.indexOf(idx) < 0) part.gone.push(idx);
+    if (part.gone.length >= part.fast) { part.removed = true; return true; }
+    return false;
+  }
+  function installPart(job, part) {
+    if (part.id === 'board') job.flip = false;
+    part.removed = false; part.gone = [];
+  }
+
+  /* доступ к детали: для осмотра/измерения (action=false) и для ремонта (action=true) */
+  function access(job, part, action) {
+    if (!job.coverOff) return { ok: false, msg: 'Сначала сними крышку корпуса.' };
+    if (part.mod) {
+      var b = blockers(job, part);
+      if (b.length) return { ok: false, msg: 'Доступа нет. Сначала сними: ' + names(job, b) + '.' };
+      if (action && !part.fixed && !part.removed) return { ok: false, msg: 'Сначала сними деталь: выкрути крепления.' };
+      return { ok: true };
+    }
+    var board = modById(job, 'board');
+    if (!board.removed) {
+      if (part.face === 'bottom') return { ok: false, msg: 'Эта деталь на нижней стороне платы. Сними плату и переверни её.' };
+      return { ok: true };
+    }
+    if (job.flip) return part.face === 'bottom' ? { ok: true } : { ok: false, msg: 'Плата перевёрнута. Эта деталь на другой стороне.' };
+    return part.face === 'top' ? { ok: true } : { ok: false, msg: 'Переверни плату: эта деталь снизу.' };
   }
 
   function solderChance(S, part) {
@@ -191,6 +348,8 @@
   function inspectNote(part) { return VISUAL_NOTE[visualOf(part)]; }
 
   function measure(S, part) {
+    var a = access(S.job, part, false);
+    if (!a.ok) return { text: a.msg, flag: null, blocked: true };
     var text, bad = false;
     if (part.status === 'ruined') { text = 'Обрыв цепи — деталь испорчена'; bad = true; }
     else if (part.status === 'broken') { text = FAULT_BY_ID[part.faultId].bad; bad = true; }
@@ -198,7 +357,14 @@
     return { text: text, flag: S.upg.meter >= 1 ? (bad ? 'bad' : 'ok') : null };
   }
 
+  function guard(S, part) {
+    if (part.mod && part.id === 'board') return { ok: false, msg: 'Плату чинят по отдельным деталям. Осмотри её детали.' };
+    var a = access(S.job, part, true);
+    return a.ok ? null : { ok: false, msg: a.msg };
+  }
+
   function doSolder(S, part, rng) {
+    var g = guard(S, part); if (g) return g;
     var f = part.faultId ? FAULT_BY_ID[part.faultId] : null;
     if (part.status === 'ruined') return { ok: false, spark: false, msg: 'Деталь испорчена. Паять уже бесполезно — нужна замена.' };
     if (part.status === 'ok' || part.status === 'fixed') {
@@ -213,6 +379,7 @@
   }
 
   function doBuy(S, part) {
+    var g = guard(S, part); if (g) return g;
     if (part.status === 'fixed') return { ok: false, msg: 'Эта деталь уже исправна.' };
     var price = buyPrice(part);
     if (S.money < price) return { ok: false, msg: 'Не хватает денег: нужно $' + price + '.' };
@@ -224,6 +391,7 @@
   }
 
   function doClean(S, part) {
+    var g = guard(S, part); if (g) return g;
     var f = part.faultId ? FAULT_BY_ID[part.faultId] : null;
     if (part.status !== 'broken' || f.clean === null) return { ok: false, msg: 'Чисткой тут ничего не исправить.' };
     if (S.money < f.clean) return { ok: false, msg: 'Не хватает денег на материалы: $' + f.clean + '.' };
@@ -243,7 +411,7 @@
   }
 
   function rollFind(S, rng) {
-    if (rng() < 0.18) {
+    if (S.job.find === null && rng() < 0.18) {
       var it = pick(rng, FINDS);
       S.job.find = { name: it.name, value: it.value };
       S.inv.push({ name: it.name, value: it.value });
@@ -288,7 +456,7 @@
     return sum;
   }
 
-  var KEY = 'pcpaicka_save_v1';
+  var KEY = 'pcpaicka_save_v2';
   function save(S, storage) {
     try { storage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ }
   }
@@ -297,16 +465,18 @@
       var raw = storage.getItem(KEY);
       if (!raw) return null;
       var S = JSON.parse(raw);
-      if (!S || typeof S.money !== 'number' || !S.upg) return null;
+      if (!S || typeof S.money !== 'number' || !S.upg || S.ver !== 2) return null;
       return S;
     } catch (e) { return null; }
   }
   function reset(storage) { try { storage.removeItem(KEY); } catch (e) { /* ignore */ } }
 
   root.Core = {
-    mulberry: mulberry, DEVICES: DEVICES, FAULTS: FAULTS, FAULT_BY_ID: FAULT_BY_ID, KIND_OK: KIND_OK,
+    mulberry: mulberry, DEVICES: DEVICES, TPL: TPL, FAULTS: FAULTS, FAULT_BY_ID: FAULT_BY_ID, KIND_OK: KIND_OK,
     KIND_PRICE: KIND_PRICE, UPGRADES: UPGRADES, FINDS: FINDS,
     newState: newState, genJob: genJob, refillOffers: refillOffers, nextDay: nextDay, startJob: startJob,
+    modById: modById, blockers: blockers, canUnscrew: canUnscrew, unscrewCover: unscrewCover, unscrewPart: unscrewPart,
+    installPart: installPart, access: access,
     solderChance: solderChance, buyPrice: buyPrice, inspectNote: inspectNote, visualOf: visualOf, measure: measure,
     doSolder: doSolder, doBuy: doBuy, doClean: doClean, remaining: remaining, payout: payout,
     rollFind: rollFind, finishJob: finishJob, abandonJob: abandonJob,

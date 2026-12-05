@@ -63,6 +63,7 @@
 <script src="three.min.js"></script>
 <script>window.THREE || document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"><\/script>');</script>
 <script src="core.js"></script>
+<script src="models.js"></script>
 <script>
 (function () {
 'use strict';
@@ -111,8 +112,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 var scene = new THREE.Scene();
 scene.background = new THREE.Color(0x14171d);
-scene.fog = new THREE.Fog(0x14171d, 9, 20);
-var camera = new THREE.PerspectiveCamera(48, 1, 0.1, 60);
+scene.fog = new THREE.Fog(0x14171d, 18, 40);
+var camera = new THREE.PerspectiveCamera(48, 1, 0.1, 80);
 
 scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x3a2d22, 0.75));
 var lamp = new THREE.PointLight(0xffe2b0, 1.15, 14);
@@ -124,22 +125,22 @@ var dl = new THREE.DirectionalLight(0xffffff, 0.45);
 dl.position.set(-3, 5, 4);
 scene.add(dl);
 
-var bench = new THREE.Mesh(new THREE.BoxGeometry(11, 0.4, 6.5),
+var bench = new THREE.Mesh(new THREE.BoxGeometry(18, 0.4, 11),
   new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.85 }));
 bench.position.y = -0.2; bench.receiveShadow = true;
 scene.add(bench);
-var mat = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.02, 3.4),
+var mat = new THREE.Mesh(new THREE.BoxGeometry(9, 0.02, 6),
   new THREE.MeshStandardMaterial({ color: 0x1f6f4a, roughness: 0.9 }));
 mat.position.set(0, 0.01, 0); mat.receiveShadow = true;
 scene.add(mat);
-var wall = new THREE.Mesh(new THREE.PlaneGeometry(14, 6),
+var wall = new THREE.Mesh(new THREE.PlaneGeometry(24, 8),
   new THREE.MeshStandardMaterial({ color: 0x2a303c, roughness: 1 }));
-wall.position.set(0, 2.6, -3.3);
+wall.position.set(0, 3, -5.8);
 scene.add(wall);
 
 /* камера-орбита */
 var orb = { theta: 0.35, phi: 1.0, r: 5.2, tx: 0, ty: 0.3, tz: 0 };
-var orbGoal = { phi: 1.0, r: 5.2, ty: 0.3 };
+var orbGoal = { phi: 1.0, r: 5.2, ty: 0.3, tx: 0, tz: 0 };
 function placeCamera() {
   var sp = Math.sin(orb.phi);
   camera.position.set(orb.tx + orb.r * sp * Math.sin(orb.theta), orb.ty + orb.r * Math.cos(orb.phi), orb.tz + orb.r * sp * Math.cos(orb.theta));
@@ -151,164 +152,86 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   var portrait = h > w;
-  orbGoal.rBase = portrait ? 1.7 : 0;
+  
 }
 window.addEventListener('resize', resize);
 
-/* ---------- устройства ---------- */
-var DIM = { pc: [2.2, 0.6, 1.7], laptop: [2.4, 0.28, 1.6], console: [2.2, 0.4, 1.6], cam: [1.9, 0.8, 1.2], film: [1.9, 0.8, 1.2], radio: [2.2, 0.7, 1.2] };
-var COL = { pc: 0x4a5060, laptop: 0x8a8f99, console: 0x2a2d3a, cam: 0x2b2b2b, film: 0x6b5a3a, radio: 0x8a5a3a };
-
-var dev = null; /* {group, body, lid, dirt, screws[], partsGroup, led, W,H,D, lidOpen} */
+/* ---------- устройство ---------- */
+var dev = null;
 var sparks = [];
 var sparkGeo = new THREE.SphereGeometry(0.025, 6, 6);
-
-function M(color, opts) {
-  opts = opts || {};
-  return new THREE.MeshStandardMaterial({ color: color, roughness: opts.r == null ? 0.6 : opts.r, metalness: opts.m || 0, emissive: opts.e || 0x000000 });
-}
-function box(w, h, d, mt) { var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mt); m.castShadow = true; m.receiveShadow = true; return m; }
-function cyl(r, h, mt, seg) { var m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg || 20), mt); m.castShadow = true; return m; }
+var selected = null; /* {obj, part, item} */
+var lastRead = null;
+var busy = false;
 
 function disposeDevice() {
   if (!dev) return;
   scene.remove(dev.group);
-  dev = null;
+  dev = null; selected = null; marker.visible = false;
+}
+
+function lookAll() {
+  var j = S.job;
+  j.parts.forEach(function (p) {
+    var vis = C.visualOf(p);
+    if (p.mod) { var it = dev.items[p.id]; if (it && p.id !== 'board') Models.applyLook(it.obj, vis, p.kind); }
+    else { var c = dev.items.board.comps[p.id]; if (c) Models.applyLook(c, vis, p.kind); }
+  });
+}
+function refreshDirt() {
+  var show = S.job.stage === 'clean' && S.job.dirt > 0.01;
+  dev.dirt.visible = show;
+  dev.dirt.material.opacity = Math.max(0, S.job.dirt) * 0.7;
+}
+
+/* привести картинку в соответствие с состоянием заказа */
+function setGoal(it, pos, rot) {
+  it.goalPos.copy(pos);
+  it.goalRot = { x: rot[0], y: rot[1], z: rot[2] };
+}
+function syncVisual(instant) {
+  var j = S.job;
+  var cv = dev.cover;
+  setGoal(cv, j.coverOff ? cv.tray : cv.home, [0, 0, 0]);
+  cv.fast.forEach(function (m, i) { m.visible = j.coverGone.indexOf(i) < 0; });
+  j.parts.forEach(function (p) {
+    if (!p.mod) return;
+    var it = dev.items[p.id]; if (!it) return;
+    var out = p.removed && !it.fixedSpot;
+    if (p.id === 'board') {
+      setGoal(it, out ? it.tray : it.home, [0, 0, (out && j.flip) ? Math.PI : 0]);
+    } else {
+      setGoal(it, out ? it.tray : it.home, out ? it.trayRot : it.homeRot);
+    }
+    it.fast.forEach(function (m, i) { m.visible = p.gone.indexOf(i) < 0; });
+  });
+  if (dev.spec.hasPose) dev.setPose(0);
+  if (instant) {
+    dev.items_list.forEach(function (it) {
+      it.obj.position.copy(it.goalPos);
+      it.obj.rotation.set(it.goalRot.x, it.goalRot.y, it.goalRot.z);
+    });
+  }
 }
 
 function buildDevice(job) {
   disposeDevice();
-  var d = DIM[job.dev], W = d[0], H = d[1], D = d[2];
-  var g = new THREE.Group();
-  var bodyMat = M(COL[job.dev], { r: 0.55, m: 0.25 });
-  var body = box(W, H, D, bodyMat); body.position.y = H / 2; g.add(body);
-
-  /* внутренняя плата */
-  var board = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.16, D - 0.16), M(0x1d6b34, { r: 0.7 }));
-  board.rotation.x = -Math.PI / 2; board.position.y = H + 0.005; board.receiveShadow = true; g.add(board);
-
-  /* декор корпуса */
-  var dark = M(0x15171c, { r: 0.4 });
-  if (job.dev === 'cam' || job.dev === 'film') {
-    var lens = cyl(0.36, 0.5, dark, 28); lens.rotation.x = Math.PI / 2; lens.position.set(-0.3, H * 0.55, D / 2 + 0.2); g.add(lens);
-    var glass = cyl(0.26, 0.04, M(0x2a4a8a, { r: 0.1, m: 0.6 }), 28); glass.rotation.x = Math.PI / 2; glass.position.set(-0.3, H * 0.55, D / 2 + 0.46); g.add(glass);
-    if (job.dev === 'film') { var kn = cyl(0.14, 0.14, M(0xb8b8b8, { m: 0.8, r: 0.3 }), 16); kn.position.set(W / 2 - 0.3, H + 0.08, D / 2 - 0.25); g.add(kn); }
-  } else if (job.dev === 'radio') {
-    var gr = cyl(0.42, 0.04, M(0x30261c), 28); gr.rotation.x = Math.PI / 2; gr.position.set(-0.55, H * 0.5, D / 2 + 0.02); g.add(gr);
-    var ant = cyl(0.025, 1.6, M(0xcfcfcf, { m: 0.9 }), 8); ant.position.set(W / 2 - 0.15, H + 0.7, -D / 2 + 0.2); ant.rotation.z = -0.35; g.add(ant);
-  } else if (job.dev === 'laptop') {
-    var scr = box(W, 1.2, 0.07, M(0x1a1c22, { r: 0.35 })); scr.position.set(0, H + 0.6, -D / 2 - 0.02); scr.rotation.x = -0.18; g.add(scr);
-    var disp = box(W - 0.2, 1.0, 0.02, M(0x0b1a2a, { r: 0.2, e: 0x061424 })); disp.position.set(0, H + 0.6, -D / 2 + 0.03); disp.rotation.x = -0.18; g.add(disp);
-  } else if (job.dev === 'console') {
-    var slot = box(W * 0.5, 0.04, 0.03, dark); slot.position.set(0, H * 0.7, D / 2 + 0.01); g.add(slot);
-  } else if (job.dev === 'pc') {
-    var bay = box(0.9, 0.18, 0.03, dark); bay.position.set(-0.3, H * 0.55, D / 2 + 0.01); g.add(bay);
-  }
-  var led = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshBasicMaterial({ color: 0xff3a2a }));
-  led.position.set(W / 2 - 0.25, H * 0.5, D / 2 + 0.04); g.add(led);
-
-  /* крышка с винтами */
-  var lid = new THREE.Group();
-  var lidMesh = box(W, 0.08, D, M(COL[job.dev], { r: 0.5, m: 0.3 }));
-  lid.add(lidMesh);
-  lid.position.set(0, H + 0.06, 0);
-  var screws = [];
-  var sp = [[-W / 2 + 0.16, -D / 2 + 0.16], [W / 2 - 0.16, -D / 2 + 0.16], [-W / 2 + 0.16, D / 2 - 0.16], [W / 2 - 0.16, D / 2 - 0.16]];
-  sp.forEach(function (p, i) {
-    var s = cyl(0.07, 0.05, M(0xbfc4cc, { m: 0.9, r: 0.3 }), 12);
-    s.position.set(p[0], 0.06, p[1]);
-    s.userData.screw = i;
-    lid.add(s); screws.push(s);
-  });
-  g.add(lid);
-
-  /* слой грязи */
-  var dirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.05, H + 0.16, D + 0.05),
-    new THREE.MeshBasicMaterial({ color: 0x4a3a26, transparent: true, opacity: 0.7, depthWrite: false }));
-  dirt.position.y = (H + 0.16) / 2;
-  g.add(dirt);
-
-  /* детали платы */
-  var partsGroup = new THREE.Group();
-  partsGroup.position.y = H + 0.01;
-  g.add(partsGroup);
-  var cols = 4, rows = 3;
-  var cw = (W - 0.5) / cols, rh = (D - 0.5) / rows;
-  var slots = [];
-  for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) slots.push([(-((W - 0.5) / 2)) + cw * (c + 0.5), (-((D - 0.5) / 2)) + rh * (r + 0.5)]);
-  job.parts.forEach(function (p, i) {
-    var m = makePart(p);
-    var s = slots[i % slots.length];
-    m.position.set(s[0], 0, s[1]);
-    m.rotation.y = (i % 3 === 0) ? 0 : ((i % 3 === 1) ? Math.PI / 2 * 0 : 0);
-    partsGroup.add(m);
-  });
-
-  scene.add(g);
-  dev = { group: g, body: body, lid: lid, lidMesh: lidMesh, dirt: dirt, screws: screws, partsGroup: partsGroup, led: led, W: W, H: H, D: D,
-    lidGoal: new THREE.Vector3(0, H + 0.06, 0), lidOpen: false };
-  refreshDevice();
+  dev = Models.build(job);
+  scene.add(dev.group);
+  lookAll();
+  syncVisual(true);
+  refreshDirt();
 }
 
-function makePart(p) {
-  var g = new THREE.Group();
-  g.userData.part = p;
-  var main, extra = [];
-  switch (p.kind) {
-    case 'cap':
-      main = cyl(0.09, 0.22, M(0x2a4aa0), 16); main.position.y = 0.11;
-      var top = cyl(0.085, 0.012, M(0xc9ced6, { m: 0.8, r: 0.3 }), 16); top.position.y = 0.226; extra.push(top); break;
-    case 'res': main = box(0.26, 0.07, 0.09, M(0xc9a46a)); main.position.y = 0.05; break;
-    case 'trans': main = box(0.14, 0.12, 0.1, M(0x202225)); main.position.y = 0.06; break;
-    case 'chip': main = box(0.36, 0.06, 0.36, M(0x16181c)); main.position.y = 0.04;
-      var dot = box(0.04, 0.012, 0.04, M(0x888888)); dot.position.set(-0.12, 0.075, -0.12); extra.push(dot); break;
-    case 'conn': main = box(0.34, 0.14, 0.16, M(0xcfcfcf, { m: 0.7, r: 0.35 })); main.position.y = 0.07; break;
-    case 'fuse': main = cyl(0.045, 0.24, M(0xcfe8ff, { r: 0.15 }), 12); main.rotation.z = Math.PI / 2; main.position.y = 0.05; break;
-    case 'module': main = box(0.44, 0.05, 0.26, M(0x1565c0)); main.position.y = 0.04;
-      var ch = box(0.14, 0.04, 0.12, M(0x15171c)); ch.position.set(0.08, 0.085, 0); extra.push(ch);
-      var ch2 = box(0.1, 0.04, 0.1, M(0xaaaaaa, { m: 0.8 })); ch2.position.set(-0.12, 0.085, 0); extra.push(ch2); break;
-    case 'fan': main = cyl(0.2, 0.06, M(0x2f3239), 24); main.position.y = 0.04;
-      for (var i = 0; i < 3; i++) { var bl = box(0.16, 0.012, 0.05, M(0x777c88)); bl.position.y = 0.08; bl.rotation.y = i * 2.1; extra.push(bl); } break;
-    case 'cell': main = cyl(0.14, 0.05, M(0xc0c0c0, { m: 0.9, r: 0.3 }), 20); main.position.y = 0.03; break;
-    case 'lens': main = cyl(0.17, 0.2, M(0x202226), 22); main.position.y = 0.1;
-      var gl = cyl(0.12, 0.012, M(0x2a4a8a, { r: 0.1, m: 0.6 }), 22); gl.position.y = 0.205; extra.push(gl); break;
-    case 'cable': main = box(0.42, 0.02, 0.14, M(0xd88a2b)); main.position.y = 0.025; break;
-    case 'spk': main = cyl(0.17, 0.08, M(0x24262b), 22); main.position.y = 0.04;
-      var cn = cyl(0.08, 0.02, M(0x555a63), 16); cn.position.y = 0.09; extra.push(cn); break;
-    case 'btn': main = cyl(0.08, 0.12, M(0xb03030), 16); main.position.y = 0.06; break;
-    case 'sensor': main = box(0.3, 0.03, 0.22, M(0x3a2b5b, { m: 0.4, r: 0.3 })); main.position.y = 0.03; break;
-    default: main = box(0.46, 0.02, 0.28, M(0x14501f)); main.position.y = 0.015; break;
-  }
-  g.add(main);
-  extra.forEach(function (e) { g.add(e); });
-  g.userData.main = main;
-  g.userData.baseColor = main.material.color.getHex();
-  g.userData.extra = extra;
-  return g;
+function camFor(st) {
+  var c = dev ? dev.cam : { phi: 0.8, r: 6, ty: 0.3, tx: 0, tz: 0 };
+  var portrait = window.innerHeight > window.innerWidth;
+  if (st === 'clean') { orbGoal.phi = c.cphi; orbGoal.r = c.cr; orbGoal.rBase = portrait ? 1.6 : 0; }
+  else { orbGoal.phi = c.phi; orbGoal.r = c.r; orbGoal.rBase = portrait ? 4.2 : 0; }
+  orbGoal.ty = c.ty; orbGoal.tx = c.tx; orbGoal.tz = c.tz;
 }
 
-function refreshPart(g) {
-  var p = g.userData.part, main = g.userData.main;
-  var vis = C.visualOf(p);
-  var col = g.userData.baseColor, em = 0x000000, sy = 1;
-  if (vis === 'burnt') { col = 0x120f0d; em = 0x3a1200; }
-  else if (vis === 'bloat') { col = 0x6a4a2a; sy = 1.55; }
-  else if (vis === 'dust') { col = 0x8c8a84; }
-  else if (vis === 'corrode') { col = 0x4f9a86; }
-  else if (vis === 'mold') { col = 0x6a8a3a; }
-  main.material.color.setHex(col);
-  main.material.emissive.setHex(em);
-  g.scale.set(1, sy, 1);
-  g.userData.extra.forEach(function (e) { if (vis === 'burnt') e.material.color.setHex(0x1b1613); });
-}
-function refreshDevice() {
-  if (!dev) return;
-  dev.partsGroup.children.forEach(refreshPart);
-  dev.dirt.material.opacity = Math.max(0, S.job.dirt) * 0.7;
-  dev.dirt.visible = S.job.dirt > 0.01 && !dev.lidOpen && S.job.stage !== 'repair';
-}
-
-/* ---------- искры ---------- */
+/* ---------- искры и маркер ---------- */
 function burst(pos, color) {
   for (var i = 0; i < 12; i++) {
     var m = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: color || 0xffa030 }));
@@ -317,124 +240,148 @@ function burst(pos, color) {
     sparks.push({ m: m, v: new THREE.Vector3((Math.random() - 0.5) * 1.6, Math.random() * 1.8 + 0.4, (Math.random() - 0.5) * 1.6), life: 0.7 });
   }
 }
-
-/* маркер выбранной детали */
-var marker = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.018, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffb020 }));
+var marker = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.02, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffb020 }));
 marker.rotation.x = Math.PI / 2; marker.visible = false;
 scene.add(marker);
-var selected = null;
 
-/* ---------- этапы работы ---------- */
+/* ---------- этапы ---------- */
 function setStage(st) {
   S.job.stage = st;
-  selected = null; marker.visible = false;
-  if (st === 'clean') { orbGoal.phi = 1.0; orbGoal.ty = 0.35; }
-  if (st === 'open') { orbGoal.phi = 0.8; orbGoal.ty = 0.35; }
-  if (st === 'repair') { orbGoal.phi = 0.55; orbGoal.ty = dev ? dev.H : 0.5; }
-  if (dev) dev.partsGroup.visible = (st === 'repair');
-  refreshDevice();
+  selected = null; marker.visible = false; lastRead = null;
+  camFor(st);
+  if (dev) { refreshDirt(); syncVisual(false); }
   panelForStage();
   persist();
 }
 
+function partsLeft() {
+  return S.job.parts.filter(function (p) { return p.mod && p.removed; }).length;
+}
 function panelForStage() {
   var j = S.job;
   if (!j) { setPanel(''); return; }
   if (j.stage === 'clean') {
     var pc = Math.round((1 - j.dirt) * 100);
-    setPanel('<div class="t">1. Очистка</div><div class="s">Води пальцем (мышью) по устройству, чтобы стереть грязь и пыль. Чем чище, тем выше оплата.</div>' +
+    setPanel('<div class="t">1. Очистка</div><div class="s">Води пальцем по устройству, чтобы стереть грязь и пыль. Чем чище, тем выше оплата.</div>' +
       '<div class="bar"><i id="pb" style="width:' + pc + '%"></i></div>' +
       '<div class="row"><button class="b main" id="nxt">' + (j.dirt <= 0.15 ? 'Дальше: открыть корпус →' : 'Пропустить (минус к оплате) →') + '</button></div>');
     $('nxt').onclick = function () { setStage('open'); };
   } else if (j.stage === 'open') {
-    setPanel('<div class="t">2. Открой корпус</div><div class="s">Выкрути все 4 винта на крышке: нажимай на них. Выкручено: ' + j.screws + ' / 4.</div>');
-  } else if (j.stage === 'repair') {
-    if (!selected) {
-      setPanel('<div class="t">3. Поиск поломки</div><div class="s">Нажми на деталь на плате: осмотри, измерь мультиметром, а потом почини пайкой, заменой или чисткой.' +
-        (S.upg.meter ? ' Мультиметр Pro подсвечивает результат цветом.' : ' Сравнивай показания с нормой.') + '</div>' +
-        '<div class="row"><button class="b main" id="test">▶ Собрать и включить</button></div>');
-      $('test').onclick = testPower;
-    } else {
-      partPanel();
-    }
+    setPanel('<div class="t">2. Сними «' + j.coverName + '»</div><div class="s">Откручивай крепления: нажимай на них. Осталось: ' + (j.coverFast - j.coverGone.length) + ' из ' + j.coverFast + '.</div>');
+  } else {
+    if (!selected) generalPanel(); else partPanel();
   }
 }
-
-var lastRead = null;
-function partPanel(msg) {
-  var p = selected.userData.part;
-  var chance = Math.round(C.solderChance(S, p) * 100);
-  setPanel('<div class="t">' + p.name + '</div><div class="s">Осмотр: ' + C.inspectNote(p) + '</div>' +
-    (lastRead ? '<div class="read ' + (lastRead.flag || '') + '">🔬 ' + lastRead.text + '</div>' : '') +
-    (msg ? '<div class="read">' + msg + '</div>' : '') +
-    '<div class="row"><button class="b" id="a1">🔬 Измерить</button><button class="b" id="a2">🔥 Паять (' + chance + '%)</button>' +
-    '<button class="b" id="a3">🛒 Купить (−$' + C.buyPrice(p) + ')</button><button class="b" id="a4">🧽 Почистить</button></div>' +
-    '<div class="row" style="margin-top:7px"><button class="b" id="back">← К плате</button><button class="b main" id="test">▶ Включить</button></div>');
-  $('a1').onclick = actMeasure; $('a2').onclick = actSolder; $('a3').onclick = actBuy; $('a4').onclick = actClean;
-  $('back').onclick = function () { selected = null; marker.visible = false; lastRead = null; panelForStage(); };
+function board() { return C.modById(S.job, 'board'); }
+function generalPanel(msg) {
+  var j = S.job, b = board();
+  var h = '<div class="t">3. Поиск поломки</div><div class="s">Нажми на деталь: осмотри, измерь, почини. Чтобы снять модуль, выкрути его винты (если путь свободен). Сними плату и переверни — там нижняя сторона.' +
+    (S.upg.meter ? ' Мультиметр Pro подсвечивает результат.' : '') + '</div>' + (msg ? '<div class="read">' + msg + '</div>' : '') + '<div class="row">';
+  if (b.removed) h += '<button class="b" id="flip">🔄 Перевернуть плату</button>';
+  h += '<button class="b main" id="test">▶ Собрать и включить</button></div>';
+  setPanel(h);
+  if (b.removed) $('flip').onclick = flipBoard;
   $('test').onclick = testPower;
 }
-
-function selectPart(g) {
-  selected = g; lastRead = null;
-  var wp = new THREE.Vector3();
-  g.getWorldPosition(wp);
-  marker.position.set(wp.x, wp.y + 0.03, wp.z);
-  marker.visible = true;
-  partPanel();
+function flipBoard() {
+  var j = S.job;
+  if (!board().removed) return;
+  j.flip = !j.flip; selected = null; marker.visible = false;
+  syncVisual(false); persist(); panelForStage();
+}
+function partPanel(msg) {
+  var p = selected.part, j = S.job;
+  var h = '<div class="t">' + p.name + '</div>';
+  if (p.id === 'board') {
+    h += '<div class="s">' + (p.removed ? 'Плата снята. Переверни её, чтобы увидеть обе стороны, и осматривай детали.' : 'Плата закреплена винтами (' + (p.fast - p.gone.length) + '). ' +
+      (C.blockers(j, p).length ? 'Сначала сними: ' + C.blockers(j, p).map(function (id) { return C.modById(j, id).name; }).join(', ') + '.' : 'Выкручивай винты.')) + '</div>' +
+      (msg ? '<div class="read">' + msg + '</div>' : '') + '<div class="row">';
+    if (p.removed) h += '<button class="b" id="flip">🔄 Перевернуть</button><button class="b" id="inst">⤵ Установить плату</button>';
+    h += '<button class="b" id="back">← Назад</button></div>';
+    setPanel(h);
+    if (p.removed) { $('flip').onclick = flipBoard; $('inst').onclick = installSel; }
+    $('back').onclick = deselect;
+    return;
+  }
+  var chance = Math.round(C.solderChance(S, p) * 100);
+  var acc = C.access(j, p, null);
+  h += '<div class="s">Осмотр: ' + C.inspectNote(p) + '</div>' +
+    (!acc.ok ? '<div class="read bad">' + acc.msg + '</div>' : '') +
+    (lastRead ? '<div class="read ' + (lastRead.flag || '') + '">🔬 ' + lastRead.text + '</div>' : '') +
+    (msg ? '<div class="read">' + msg + '</div>' : '');
+  if (p.mod && !p.fixed && !p.removed && acc.ok) h += '<div class="s">Выкрути винты (' + (p.fast - p.gone.length) + '), чтобы снять модуль.</div>';
+  h += '<div class="row"><button class="b" id="a1">🔬 Измерить</button><button class="b" id="a2">🔥 Паять (' + chance + '%)</button>' +
+    '<button class="b" id="a3">🛒 Купить (−$' + C.buyPrice(p) + ')</button><button class="b" id="a4">🧽 Почистить</button></div>' +
+    '<div class="row" style="margin-top:7px">' + (p.mod && p.removed && !p.fixed ? '<button class="b" id="inst">⤵ Установить</button>' : '') +
+    '<button class="b" id="back">← Назад</button></div>';
+  setPanel(h);
+  $('a1').onclick = actMeasure; $('a2').onclick = actSolder; $('a3').onclick = actBuy; $('a4').onclick = actClean;
+  $('back').onclick = deselect;
+  if ($('inst')) $('inst').onclick = installSel;
+}
+function deselect() { selected = null; marker.visible = false; lastRead = null; panelForStage(); }
+function installSel() {
+  var p = selected.part;
+  C.installPart(S.job, p);
+  syncVisual(false); persist();
+  partPanel('Деталь установлена на место.');
 }
 
-function afterAction(res, partMesh) {
-  hud(); persist();
-  refreshPart(partMesh);
+function placeMarker() {
+  if (!selected) { marker.visible = false; return; }
+  var wp = new THREE.Vector3(); selected.obj.getWorldPosition(wp);
+  marker.position.set(wp.x, wp.y + 0.1, wp.z); marker.visible = true;
+}
+function select(obj, part) {
+  selected = { obj: obj, part: part }; lastRead = null;
+  placeMarker(); partPanel();
+}
+
+function afterAction(res) {
+  hud(); persist(); lookAll();
   toast(res.msg, res.fixed ? true : (res.ok ? undefined : false));
   if (res.spark || res.fixed) {
-    var wp = new THREE.Vector3(); partMesh.getWorldPosition(wp); wp.y += 0.15;
+    var wp = new THREE.Vector3(); selected.obj.getWorldPosition(wp); wp.y += 0.3;
     burst(wp, res.fixed ? 0x6bff8a : 0xffa030);
   }
   partPanel(res.msg);
 }
-function actMeasure() {
-  var p = selected.userData.part;
-  lastRead = C.measure(S, p);
-  partPanel();
-}
-function actSolder() { afterAction(C.doSolder(S, selected.userData.part, rng), selected); }
-function actBuy() { lastRead = null; afterAction(C.doBuy(S, selected.userData.part), selected); }
-function actClean() { lastRead = null; afterAction(C.doClean(S, selected.userData.part), selected); }
+function actMeasure() { lastRead = C.measure(S, selected.part); partPanel(); }
+function actSolder() { afterAction(C.doSolder(S, selected.part, rng)); }
+function actBuy() { lastRead = null; afterAction(C.doBuy(S, selected.part)); }
+function actClean() { lastRead = null; afterAction(C.doClean(S, selected.part)); }
 
 /* ---------- проверка включением ---------- */
-function openLid(open) {
-  dev.lidOpen = open;
-  if (open) dev.lidGoal.set(dev.W * 0.95 + 0.4, 0.06, 0.2);
-  else dev.lidGoal.set(0, dev.H + 0.06, 0);
-}
 function testPower() {
+  if (busy) return;
+  busy = true;
   var j = S.job;
   selected = null; marker.visible = false; lastRead = null;
-  setPanel('');
-  dev.partsGroup.visible = false;
-  openLid(false);
-  dev.dirt.visible = false;
+  setPanel('<div class="t">Собираю и включаю…</div>');
+  /* визуально собрать всё на место (состояние заказа не меняем) */
+  dev.items_list.forEach(function (it) {
+    setGoal(it, it.home, it.homeRot);
+    if (it.fast) it.fast.forEach(function (m) { m.visible = true; });
+  });
+  if (dev.spec.hasPose) dev.setPose(1);
   setTimeout(function () {
     var left = C.remaining(j);
+    dev.powered = true;
     if (left === 0) {
-      dev.led.material.color.setHex(0x4cd36b);
-      var pay = C.payout(j);
-      var find = j.find;
-      var sc = j.spent;
+      dev.led.material.color.setHex(0x4cd36b); dev.led.material.emissive.setHex(0x4cd36b);
+      var pay = C.payout(j), find = j.find, sc = j.spent;
       C.finishJob(S, rng);
-      hud(); persist(); jobCard();
+      hud(); persist(); jobCard(); setPanel('');
       showModal('✅ Работает!', 'Заказ выполнен. Оплата: <b>$' + pay + '</b>' + (sc ? ' (на детали потрачено $' + sc + ')' : '') +
         (find ? '<br>🎁 Нашёл внутри: <b>' + find.name + '</b> (≈$' + find.value + ')' : '') +
         '<br><span class="dim">Всего заказов выполнено: ' + S.done + '</span>',
-        [{ t: 'К заказам', main: true, f: function () { hideModal(); disposeDevice(); showMenu('jobs'); } }]);
+        [{ t: 'К заказам', main: true, f: function () { hideModal(); busy = false; disposeDevice(); showMenu('jobs'); } }]);
     } else {
       dev.led.material.color.setHex(0xff3a2a);
-      showModal('❌ Не включается', 'Что-то всё ещё неисправно' + (j.nFaults > 1 ? ' (поломок было несколько)' : '') + '. Открой корпус и продолжи искать.',
-        [{ t: 'Продолжить', main: true, f: function () { hideModal(); openLid(true); dev.partsGroup.visible = true; setStage('repair'); } }]);
+      showModal('❌ Не включается', 'Что-то всё ещё неисправно' + (j.nFaults > 1 ? ' (поломок было несколько)' : '') + '. Всё вернётся как было: продолжай искать.',
+        [{ t: 'Продолжить', main: true, f: function () { hideModal(); busy = false; dev.powered = false; syncVisual(false); lookAll(); setStage('repair'); } }]);
     }
-  }, 900);
+  }, 1400);
 }
 
 /* ---------- модальные окна и меню ---------- */
@@ -521,16 +468,10 @@ function beginJob(id) {
 }
 function resumeJob() {
   var j = S.job;
+  busy = false;
   buildDevice(j);
-  var st = j.stage;
-  if (st === 'repair') {
-    dev.lidOpen = true; dev.lid.position.set(dev.W * 0.95 + 0.4, 0.06, 0.2); dev.lidGoal.copy(dev.lid.position);
-    dev.screws.forEach(function (s) { s.visible = false; });
-  } else {
-    dev.screws.forEach(function (s, i) { s.visible = i >= j.screws; });
-  }
   jobCard(); hud();
-  setStage(st);
+  setStage(j.stage);
 }
 
 /* ---------- ввод ---------- */
@@ -541,35 +482,56 @@ function ray(x, y) {
   raycaster.setFromCamera(ndc, camera);
 }
 function hitDevice(x, y) {
-  if (!dev) return false;
+  if (!dev || !dev.dirt.visible) return false;
   ray(x, y);
-  return raycaster.intersectObjects([dev.body, dev.lidMesh], false).length > 0;
+  return raycaster.intersectObjects([dev.dirt], false).length > 0;
+}
+function upFind(o, key) {
+  while (o) { if (o.userData && o.userData[key]) return o; o = o.parent; }
+  return null;
+}
+function tapFastener(fm) {
+  var j = S.job, f = fm.userData.fast, wp = new THREE.Vector3();
+  fm.getWorldPosition(wp);
+  if (f.id === 'cover') {
+    if (j.stage !== 'open') { toast('Сначала очисти устройство и перейди к вскрытию.'); return; }
+    fm.visible = false; burst(wp, 0xcfd6e0);
+    if (C.unscrewCover(j, f.idx)) {
+      toast('Крышка снята!', true);
+      C.rollFind(S, rng);
+      setTimeout(function () { setStage('repair'); }, 500);
+    } else panelForStage();
+    persist(); return;
+  }
+  if (j.stage !== 'repair') return;
+  var p = C.modById(j, f.id);
+  if (!C.canUnscrew(j, p)) {
+    var b = C.blockers(j, p);
+    toast(b.length ? 'Мешает: ' + b.map(function (id) { return C.modById(j, id).name; }).join(', ') : 'Нельзя выкрутить.', false);
+    return;
+  }
+  fm.visible = false; burst(wp, 0xcfd6e0);
+  if (C.unscrewPart(j, p, f.idx)) { toast(p.name + ' снят' + (p.id === 'board' ? 'а' : ''), true); syncVisual(false); }
+  if (selected && selected.part === p) partPanel(); else if (selected) { /* keep */ } else panelForStage();
+  persist();
 }
 function tap(x, y) {
-  if (!S.job || !dev || $('overlay').style.display === 'flex') return;
+  if (!S.job || !dev || busy || $('overlay').style.display === 'flex') return;
+  var j = S.job;
+  if (j.stage === 'clean') return;
   ray(x, y);
-  if (S.job.stage === 'open') {
-    var hits = raycaster.intersectObjects(dev.screws.filter(function (s) { return s.visible; }), false);
-    if (hits.length) {
-      hits[0].object.visible = false;
-      S.job.screws++;
-      var wp = new THREE.Vector3(); hits[0].object.getWorldPosition(wp);
-      burst(wp, 0xcfd6e0);
-      if (S.job.screws >= 4) {
-        toast('Корпус открыт!', true);
-        openLid(true);
-        C.rollFind(S, rng);
-        setTimeout(function () { setStage('repair'); }, 600);
-      } else panelForStage();
-      persist();
-    }
-  } else if (S.job.stage === 'repair') {
-    var hs = raycaster.intersectObjects(dev.partsGroup.children, true);
-    if (hs.length) {
-      var o = hs[0].object;
-      while (o && !(o.userData && o.userData.part)) o = o.parent;
-      if (o) selectPart(o);
-    }
+  var hits = raycaster.intersectObjects(dev.pickRoots.concat(dev.cover.obj ? [] : []), true);
+  /* крышка снята/на месте: цель — крепёжка крышки или деталь */
+  var roots = dev.pickRoots.slice();
+  hits = raycaster.intersectObjects(roots, true);
+  for (var i = 0; i < hits.length; i++) {
+    var o = hits[i].object;
+    if (!o.visible) continue;
+    var fm = upFind(o, 'fast');
+    if (fm) { if (fm.visible !== false) { tapFastener(fm); return; } continue; }
+    if (j.stage !== 'repair') { if (upFind(o, 'cover')) return; continue; }
+    var pt = upFind(o, 'part');
+    if (pt) { select(pt, pt.userData.part); return; }
   }
 }
 function wipe(x, y) {
@@ -577,6 +539,7 @@ function wipe(x, y) {
   if (!j || j.stage !== 'clean' || !hitDevice(x, y)) return;
   j.dirt = Math.max(0, j.dirt - 0.016);
   dev.dirt.material.opacity = j.dirt * 0.7;
+  dev.dirt.visible = j.dirt > 0.01;
   var pb = $('pb');
   if (pb) pb.style.width = Math.round((1 - j.dirt) * 100) + '%';
   if (j.dirt <= 0.15) { var n = $('nxt'); if (n && n.textContent.indexOf('Пропустить') === 0) n.textContent = 'Дальше: открыть корпус →'; }
@@ -605,7 +568,7 @@ canvas.addEventListener('pointermove', function (e) {
     if (ids.length >= 2) {
       var a = ptrs[ids[0]], b = ptrs[ids[1]];
       var d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinch0 > 0) { orbGoal.r = Math.min(9, Math.max(2.4, orbGoal.r * pinch0 / d)); }
+      if (pinch0 > 0) { orbGoal.r = Math.min(16, Math.max(2.4, (orbGoal.r + (orbGoal.rBase || 0)) * pinch0 / d - (orbGoal.rBase || 0))); }
       pinch0 = d;
     }
     return;
@@ -614,7 +577,7 @@ canvas.addEventListener('pointermove', function (e) {
   if (mode === 'wipe') wipe(e.clientX, e.clientY);
   else if (mode === 'orbit') {
     orb.theta -= dx * 0.008;
-    orb.phi = Math.min(1.45, Math.max(0.25, orb.phi - dy * 0.006));
+    orb.phi = Math.min(1.45, Math.max(0.2, orb.phi - dy * 0.006));
     orbGoal.phi = orb.phi;
   }
 });
@@ -629,7 +592,7 @@ canvas.addEventListener('pointerup', endPtr);
 canvas.addEventListener('pointercancel', endPtr);
 canvas.addEventListener('wheel', function (e) {
   e.preventDefault();
-  orbGoal.r = Math.min(9, Math.max(2.4, orbGoal.r * (1 + e.deltaY * 0.001)));
+  orbGoal.r = Math.min(16, Math.max(2.4, orbGoal.r * (1 + e.deltaY * 0.001)));
 }, { passive: false });
 $('menuBtn').addEventListener('click', function () { showMenu(S.job ? 'jobs' : menuTab); });
 
@@ -643,12 +606,10 @@ function loop() {
   var rGoal = orbGoal.r + (orbGoal.rBase || 0);
   orb.r += (rGoal - orb.r) * k;
   orb.ty += (orbGoal.ty - orb.ty) * k;
-  if (!down) orb.theta += 0;
+  orb.tx += ((orbGoal.tx || 0) - orb.tx) * k;
+  orb.tz += ((orbGoal.tz || 0) - orb.tz) * k;
   placeCamera();
-  if (dev) {
-    dev.lid.position.lerp(dev.lidGoal, Math.min(1, dt * 6));
-    dev.lid.rotation.y += ((dev.lidOpen ? 0.25 : 0) - dev.lid.rotation.y) * Math.min(1, dt * 6);
-  }
+  if (dev) { dev.update(dt, clock.elapsedTime); if (selected) placeMarker(); }
   if (marker.visible) marker.rotation.z += dt * 2.5;
   for (var i = sparks.length - 1; i >= 0; i--) {
     var s = sparks[i];
@@ -667,8 +628,9 @@ if (S.job) { resumeJob(); }
 else { showMenu('jobs'); }
 loop();
 
-window.__game = { S: function () { return S; }, C: C, tap: tap, testPower: testPower, setStage: setStage, beginJob: beginJob,
-  select: function (i) { selectPart(dev.partsGroup.children[i]); }, dev: function () { return dev; } };
+window.__game = { S: function () { return S; }, C: C, tap: tap, testPower: testPower, setStage: setStage, beginJob: beginJob, dev: function () { return dev; },
+  select: function (id) { var p = C.modById(S.job, id) || S.job.parts.filter(function (x) { return x.id === id; })[0]; var it = dev.items[id]; select(it.obj, p); },
+  tapFast: tapFastener, sync: function () { syncVisual(true); }, flip: flipBoard };
 })();
 </script>
 </body>
