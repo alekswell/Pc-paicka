@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Пайка — мастерская по ремонту техники</title>
+<style>
+  :root { --bg:#14171d; --glass:rgba(24,28,36,.82); --line:rgba(255,255,255,.12); --acc:#ffb020; --ok:#4cd36b; --bad:#ff5a4d; --txt:#eef1f6; --dim:#9aa4b5; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--txt); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; touch-action:none; user-select:none; -webkit-user-select:none; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  .glass { background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); border-radius:14px; }
+  #hud { position:fixed; top:calc(8px + env(safe-area-inset-top)); left:8px; right:8px; display:flex; gap:8px; align-items:center; pointer-events:none; }
+  #hud .chip { padding:7px 12px; font-weight:600; font-size:15px; pointer-events:auto; }
+  #hud .sp { flex:1; }
+  #menuBtn { pointer-events:auto; padding:7px 14px; font-size:15px; font-weight:600; color:var(--txt); cursor:pointer; }
+  #jobinfo { position:fixed; top:calc(54px + env(safe-area-inset-top)); left:8px; max-width:min(78vw,340px); padding:9px 12px; font-size:13px; line-height:1.35; display:none; }
+  #jobinfo b { color:var(--acc); }
+  #panel { position:fixed; left:8px; right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); padding:11px 12px; display:none; max-width:640px; margin:0 auto; }
+  #panel .t { font-weight:700; font-size:16px; margin-bottom:3px; }
+  #panel .s { color:var(--dim); font-size:13.5px; line-height:1.4; margin-bottom:8px; }
+  #panel .read { font-size:14px; margin:6px 0 8px; padding:7px 9px; border-radius:9px; background:rgba(255,255,255,.06); }
+  #panel .read.ok { color:var(--ok); } #panel .read.bad { color:var(--bad); }
+  .row { display:flex; flex-wrap:wrap; gap:7px; }
+  button.b { flex:1 1 auto; min-width:44%; padding:11px 10px; border-radius:11px; border:1px solid var(--line); background:rgba(255,255,255,.08); color:var(--txt); font-size:14.5px; font-weight:600; cursor:pointer; }
+  button.b:active { background:rgba(255,255,255,.2); }
+  button.b.main { background:var(--acc); color:#1a1204; border-color:transparent; }
+  button.b.danger { background:rgba(255,90,77,.18); border-color:rgba(255,90,77,.5); }
+  button.b:disabled { opacity:.45; }
+  .bar { height:8px; background:rgba(255,255,255,.1); border-radius:6px; overflow:hidden; margin:2px 0 9px; }
+  .bar > i { display:block; height:100%; width:0; background:linear-gradient(90deg,#ffb020,#4cd36b); transition:width .12s; }
+  #toast { position:fixed; left:50%; top:calc(110px + env(safe-area-inset-top)); transform:translateX(-50%); padding:10px 16px; font-size:14.5px; font-weight:600; max-width:88vw; text-align:center; display:none; z-index:30; }
+  #overlay { position:fixed; inset:0; background:rgba(8,10,14,.72); display:none; z-index:20; align-items:center; justify-content:center; padding:12px; touch-action:pan-y; }
+  #overlay .box { width:min(100%,560px); max-height:92vh; overflow:auto; padding:14px; touch-action:pan-y; }
+  .tabs { display:flex; gap:6px; margin-bottom:10px; }
+  .tabs button { flex:1; padding:9px 6px; border-radius:10px; border:1px solid var(--line); background:rgba(255,255,255,.06); color:var(--txt); font-weight:600; font-size:14px; }
+  .tabs button.on { background:var(--acc); color:#1a1204; border-color:transparent; }
+  .card { display:flex; gap:10px; align-items:center; padding:10px; margin-bottom:8px; border:1px solid var(--line); border-radius:12px; background:rgba(255,255,255,.04); }
+  .card .ic { font-size:30px; width:42px; text-align:center; }
+  .card .in { flex:1; font-size:13.5px; line-height:1.35; }
+  .card .in b { font-size:15px; }
+  .card button { padding:9px 12px; border-radius:10px; border:0; background:var(--acc); color:#1a1204; font-weight:700; font-size:14px; }
+  .card button:disabled { opacity:.4; }
+  h2 { margin:0 0 10px; font-size:18px; }
+  .dim { color:var(--dim); font-size:13px; }
+  #err { position:fixed; inset:0; display:none; align-items:center; justify-content:center; text-align:center; padding:24px; background:var(--bg); z-index:50; font-size:16px; line-height:1.5; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div class="chip glass" id="money">💰 $0</div>
+  <div class="chip glass" id="day">📅 День 1</div>
+  <div class="sp"></div>
+  <button class="glass" id="menuBtn">☰ Меню</button>
+</div>
+<div id="jobinfo" class="glass"></div>
+<div id="panel" class="glass"></div>
+<div id="toast" class="glass"></div>
+<div id="overlay"><div class="box glass" id="box"></div></div>
+<div id="err">Не удалось загрузить 3D-движок (three.js).<br>Проверь интернет и перезапусти игру.</div>
+
+<script src="three.min.js"></script>
+<script>window.THREE || document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"><\/script>');</script>
+<script src="core.js"></script>
+<script>
+(function () {
+'use strict';
+if (!window.THREE) { document.getElementById('err').style.display = 'flex'; return; }
+
+var C = Core;
+var $ = function (id) { return document.getElementById(id); };
+var rng = Math.random;
+
+/* ---------- состояние ---------- */
+var S = C.load(window.localStorage) || C.newState();
+if (!S.offers || S.offers.length === 0) C.refillOffers(S, rng);
+function persist() { C.save(S, window.localStorage); }
+
+/* ---------- UI ---------- */
+var toastTimer = 0;
+function toast(msg, good) {
+  var t = $('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  t.style.borderColor = good === true ? 'rgba(76,211,107,.7)' : good === false ? 'rgba(255,90,77,.7)' : '';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.style.display = 'none'; }, 2600);
+}
+function hud() {
+  $('money').textContent = '💰 $' + S.money;
+  $('day').textContent = '📅 День ' + S.day;
+}
+function setPanel(html) {
+  var p = $('panel');
+  if (!html) { p.style.display = 'none'; return; }
+  p.innerHTML = html;
+  p.style.display = 'block';
+}
+function jobCard() {
+  var ji = $('jobinfo');
+  if (!S.job) { ji.style.display = 'none'; return; }
+  ji.innerHTML = S.job.icon + ' <b>' + S.job.devName + '</b><br>Клиент: «' + S.job.note + '»<br>Оплата: <b>$' + S.job.reward + '</b>';
+  ji.style.display = 'block';
+}
+
+/* ---------- three.js сцена ---------- */
+var canvas = $('c');
+var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(0x14171d);
+scene.fog = new THREE.Fog(0x14171d, 9, 20);
+var camera = new THREE.PerspectiveCamera(48, 1, 0.1, 60);
+
+scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x3a2d22, 0.75));
+var lamp = new THREE.PointLight(0xffe2b0, 1.15, 14);
+lamp.position.set(1.5, 4.2, 1.8);
+lamp.castShadow = true;
+lamp.shadow.mapSize.set(1024, 1024);
+scene.add(lamp);
+var dl = new THREE.DirectionalLight(0xffffff, 0.45);
+dl.position.set(-3, 5, 4);
+scene.add(dl);
+
+var bench = new THREE.Mesh(new THREE.BoxGeometry(11, 0.4, 6.5),
+  new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.85 }));
+bench.position.y = -0.2; bench.receiveShadow = true;
+scene.add(bench);
+var mat = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.02, 3.4),
+  new THREE.MeshStandardMaterial({ color: 0x1f6f4a, roughness: 0.9 }));
+mat.position.set(0, 0.01, 0); mat.receiveShadow = true;
+scene.add(mat);
+var wall = new THREE.Mesh(new THREE.PlaneGeometry(14, 6),
+  new THREE.MeshStandardMaterial({ color: 0x2a303c, roughness: 1 }));
+wall.position.set(0, 2.6, -3.3);
+scene.add(wall);
+
+/* камера-орбита */
+var orb = { theta: 0.35, phi: 1.0, r: 5.2, tx: 0, ty: 0.3, tz: 0 };
+var orbGoal = { phi: 1.0, r: 5.2, ty: 0.3 };
+function placeCamera() {
+  var sp = Math.sin(orb.phi);
+  camera.position.set(orb.tx + orb.r * sp * Math.sin(orb.theta), orb.ty + orb.r * Math.cos(orb.phi), orb.tz + orb.r * sp * Math.cos(orb.theta));
+  camera.lookAt(orb.tx, orb.ty, orb.tz);
+}
+function resize() {
+  var w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  var portrait = h > w;
+  orbGoal.rBase = portrait ? 1.7 : 0;
+}
+window.addEventListener('resize', resize);
+
+/* ---------- устройства ---------- */
+var DIM = { pc: [2.2, 0.6, 1.7], laptop: [2.4, 0.28, 1.6], console: [2.2, 0.4, 1.6], cam: [1.9, 0.8, 1.2], film: [1.9, 0.8, 1.2], radio: [2.2, 0.7, 1.2] };
+var COL = { pc: 0x4a5060, laptop: 0x8a8f99, console: 0x2a2d3a, cam: 0x2b2b2b, film: 0x6b5a3a, radio: 0x8a5a3a };
+
+var dev = null; /* {group, body, lid, dirt, screws[], partsGroup, led, W,H,D, lidOpen} */
+var sparks = [];
+var sparkGeo = new THREE.SphereGeometry(0.025, 6, 6);
+
+function M(color, opts) {
+  opts = opts || {};
+  return new THREE.MeshStandardMaterial({ color: color, roughness: opts.r == null ? 0.6 : opts.r, metalness: opts.m || 0, emissive: opts.e || 0x000000 });
+}
+function box(w, h, d, mt) { var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mt); m.castShadow = true; m.receiveShadow = true; return m; }
+function cyl(r, h, mt, seg) { var m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg || 20), mt); m.castShadow = true; return m; }
+
+function disposeDevice() {
+  if (!dev) return;
+  scene.remove(dev.group);
+  dev = null;
+}
+
+function buildDevice(job) {
+  disposeDevice();
+  var d = DIM[job.dev], W = d[0], H = d[1], D = d[2];
+  var g = new THREE.Group();
+  var bodyMat = M(COL[job.dev], { r: 0.55, m: 0.25 });
+  var body = box(W, H, D, bodyMat); body.position.y = H / 2; g.add(body);
+
+  /* внутренняя плата */
+  var board = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.16, D - 0.16), M(0x1d6b34, { r: 0.7 }));
+  board.rotation.x = -Math.PI / 2; board.position.y = H + 0.005; board.receiveShadow = true; g.add(board);
+
+  /* декор корпуса */
+  var dark = M(0x15171c, { r: 0.4 });
+  if (job.dev === 'cam' || job.dev === 'film') {
+    var lens = cyl(0.36, 0.5, dark, 28); lens.rotation.x = Math.PI / 2; lens.position.set(-0.3, H * 0.55, D / 2 + 0.2); g.add(lens);
+    var glass = cyl(0.26, 0.04, M(0x2a4a8a, { r: 0.1, m: 0.6 }), 28); glass.rotation.x = Math.PI / 2; glass.position.set(-0.3, H * 0.55, D / 2 + 0.46); g.add(glass);
+    if (job.dev === 'film') { var kn = cyl(0.14, 0.14, M(0xb8b8b8, { m: 0.8, r: 0.3 }), 16); kn.position.set(W / 2 - 0.3, H + 0.08, D / 2 - 0.25); g.add(kn); }
+  } else if (job.dev === 'radio') {
+    var gr = cyl(0.42, 0.04, M(0x30261c), 28); gr.rotation.x = Math.PI / 2; gr.position.set(-0.55, H * 0.5, D / 2 + 0.02); g.add(gr);
+    var ant = cyl(0.025, 1.6, M(0xcfcfcf, { m: 0.9 }), 8); ant.position.set(W / 2 - 0.15, H + 0.7, -D / 2 + 0.2); ant.rotation.z = -0.35; g.add(ant);
+  } else if (job.dev === 'laptop') {
+    var scr = box(W, 1.2, 0.07, M(0x1a1c22, { r: 0.35 })); scr.position.set(0, H + 0.6, -D / 2 - 0.02); scr.rotation.x = -0.18; g.add(scr);
+    var disp = box(W - 0.2, 1.0, 0.02, M(0x0b1a2a, { r: 0.2, e: 0x061424 })); disp.position.set(0, H + 0.6, -D / 2 + 0.03); disp.rotation.x = -0.18; g.add(disp);
+  } else if (job.dev === 'console') {
+    var slot = box(W * 0.5, 0.04, 0.03, dark); slot.position.set(0, H * 0.7, D / 2 + 0.01); g.add(slot);
+  } else if (job.dev === 'pc') {
+    var bay = box(0.9, 0.18, 0.03, dark); bay.position.set(-0.3, H * 0.55, D / 2 + 0.01); g.add(bay);
+  }
+  var led = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshBasicMaterial({ color: 0xff3a2a }));
+  led.position.set(W / 2 - 0.25, H * 0.5, D / 2 + 0.04); g.add(led);
+
+  /* крышка с винтами */
+  var lid = new THREE.Group();
+  var lidMesh = box(W, 0.08, D, M(COL[job.dev], { r: 0.5, m: 0.3 }));
+  lid.add(lidMesh);
+  lid.position.set(0, H + 0.06, 0);
+  var screws = [];
+  var sp = [[-W / 2 + 0.16, -D / 2 + 0.16], [W / 2 - 0.16, -D / 2 + 0.16], [-W / 2 + 0.16, D / 2 - 0.16], [W / 2 - 0.16, D / 2 - 0.16]];
+  sp.forEach(function (p, i) {
+    var s = cyl(0.07, 0.05, M(0xbfc4cc, { m: 0.9, r: 0.3 }), 12);
+    s.position.set(p[0], 0.06, p[1]);
+    s.userData.screw = i;
+    lid.add(s); screws.push(s);
+  });
+  g.add(lid);
+
+  /* слой грязи */
+  var dirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.05, H + 0.16, D + 0.05),
+    new THREE.MeshBasicMaterial({ color: 0x4a3a26, transparent: true, opacity: 0.7, depthWrite: false }));
+  dirt.position.y = (H + 0.16) / 2;
+  g.add(dirt);
+
+  /* детали платы */
+  var partsGroup = new THREE.Group();
+  partsGroup.position.y = H + 0.01;
+  g.add(partsGroup);
+  var cols = 4, rows = 3;
+  var cw = (W - 0.5) / cols, rh = (D - 0.5) / rows;
+  var slots = [];
+  for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) slots.push([(-((W - 0.5) / 2)) + cw * (c + 0.5), (-((D - 0.5) / 2)) + rh * (r + 0.5)]);
+  job.parts.forEach(function (p, i) {
+    var m = makePart(p);
+    var s = slots[i % slots.length];
+    m.position.set(s[0], 0, s[1]);
+    m.rotation.y = (i % 3 === 0) ? 0 : ((i % 3 === 1) ? Math.PI / 2 * 0 : 0);
+    partsGroup.add(m);
+  });
+
+  scene.add(g);
+  dev = { group: g, body: body, lid: lid, lidMesh: lidMesh, dirt: dirt, screws: screws, partsGroup: partsGroup, led: led, W: W, H: H, D: D,
+    lidGoal: new THREE.Vector3(0, H + 0.06, 0), lidOpen: false };
+  refreshDevice();
+}
+
+function makePart(p) {
+  var g = new THREE.Group();
+  g.userData.part = p;
+  var main, extra = [];
+  switch (p.kind) {
+    case 'cap':
+      main = cyl(0.09, 0.22, M(0x2a4aa0), 16); main.position.y = 0.11;
+      var top = cyl(0.085, 0.012, M(0xc9ced6, { m: 0.8, r: 0.3 }), 16); top.position.y = 0.226; extra.push(top); break;
+    case 'res': main = box(0.26, 0.07, 0.09, M(0xc9a46a)); main.position.y = 0.05; break;
+    case 'trans': main = box(0.14, 0.12, 0.1, M(0x202225)); main.position.y = 0.06; break;
+    case 'chip': main = box(0.36, 0.06, 0.36, M(0x16181c)); main.position.y = 0.04;
+      var dot = box(0.04, 0.012, 0.04, M(0x888888)); dot.position.set(-0.12, 0.075, -0.12); extra.push(dot); break;
+    case 'conn': main = box(0.34, 0.14, 0.16, M(0xcfcfcf, { m: 0.7, r: 0.35 })); main.position.y = 0.07; break;
+    case 'fuse': main = cyl(0.045, 0.24, M(0xcfe8ff, { r: 0.15 }), 12); main.rotation.z = Math.PI / 2; main.position.y = 0.05; break;
+    case 'module': main = box(0.44, 0.05, 0.26, M(0x1565c0)); main.position.y = 0.04;
+      var ch = box(0.14, 0.04, 0.12, M(0x15171c)); ch.position.set(0.08, 0.085, 0); extra.push(ch);
+      var ch2 = box(0.1, 0.04, 0.1, M(0xaaaaaa, { m: 0.8 })); ch2.position.set(-0.12, 0.085, 0); extra.push(ch2); break;
+    case 'fan': main = cyl(0.2, 0.06, M(0x2f3239), 24); main.position.y = 0.04;
+      for (var i = 0; i < 3; i++) { var bl = box(0.16, 0.012, 0.05, M(0x777c88)); bl.position.y = 0.08; bl.rotation.y = i * 2.1; extra.push(bl); } break;
+    case 'cell': main = cyl(0.14, 0.05, M(0xc0c0c0, { m: 0.9, r: 0.3 }), 20); main.position.y = 0.03; break;
+    case 'lens': main = cyl(0.17, 0.2, M(0x202226), 22); main.position.y = 0.1;
+      var gl = cyl(0.12, 0.012, M(0x2a4a8a, { r: 0.1, m: 0.6 }), 22); gl.position.y = 0.205; extra.push(gl); break;
+    case 'cable': main = box(0.42, 0.02, 0.14, M(0xd88a2b)); main.position.y = 0.025; break;
+    case 'spk': main = cyl(0.17, 0.08, M(0x24262b), 22); main.position.y = 0.04;
+      var cn = cyl(0.08, 0.02, M(0x555a63), 16); cn.position.y = 0.09; extra.push(cn); break;
+    case 'btn': main = cyl(0.08, 0.12, M(0xb03030), 16); main.position.y = 0.06; break;
+    case 'sensor': main = box(0.3, 0.03, 0.22, M(0x3a2b5b, { m: 0.4, r: 0.3 })); main.position.y = 0.03; break;
+    default: main = box(0.46, 0.02, 0.28, M(0x14501f)); main.position.y = 0.015; break;
+  }
+  g.add(main);
+  extra.forEach(function (e) { g.add(e); });
+  g.userData.main = main;
+  g.userData.baseColor = main.material.color.getHex();
+  g.userData.extra = extra;
+  return g;
+}
+
+function refreshPart(g) {
+  var p = g.userData.part, main = g.userData.main;
+  var vis = C.visualOf(p);
+  var col = g.userData.baseColor, em = 0x000000, sy = 1;
+  if (vis === 'burnt') { col = 0x120f0d; em = 0x3a1200; }
+  else if (vis === 'bloat') { col = 0x6a4a2a; sy = 1.55; }
+  else if (vis === 'dust') { col = 0x8c8a84; }
+  else if (vis === 'corrode') { col = 0x4f9a86; }
+  else if (vis === 'mold') { col = 0x6a8a3a; }
+  main.material.color.setHex(col);
+  main.material.emissive.setHex(em);
+  g.scale.set(1, sy, 1);
+  g.userData.extra.forEach(function (e) { if (vis === 'burnt') e.material.color.setHex(0x1b1613); });
+}
+function refreshDevice() {
+  if (!dev) return;
+  dev.partsGroup.children.forEach(refreshPart);
+  dev.dirt.material.opacity = Math.max(0, S.job.dirt) * 0.7;
+  dev.dirt.visible = S.job.dirt > 0.01 && !dev.lidOpen && S.job.stage !== 'repair';
+}
+
+/* ---------- искры ---------- */
+function burst(pos, color) {
+  for (var i = 0; i < 12; i++) {
+    var m = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: color || 0xffa030 }));
+    m.position.copy(pos);
+    scene.add(m);
+    sparks.push({ m: m, v: new THREE.Vector3((Math.random() - 0.5) * 1.6, Math.random() * 1.8 + 0.4, (Math.random() - 0.5) * 1.6), life: 0.7 });
+  }
+}
+
+/* маркер выбранной детали */
+var marker = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.018, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffb020 }));
+marker.rotation.x = Math.PI / 2; marker.visible = false;
+scene.add(marker);
+var selected = null;
+
+/* ---------- этапы работы ---------- */
+function setStage(st) {
+  S.job.stage = st;
+  selected = null; marker.visible = false;
+  if (st === 'clean') { orbGoal.phi = 1.0; orbGoal.ty = 0.35; }
+  if (st === 'open') { orbGoal.phi = 0.8; orbGoal.ty = 0.35; }
+  if (st === 'repair') { orbGoal.phi = 0.55; orbGoal.ty = dev ? dev.H : 0.5; }
+  if (dev) dev.partsGroup.visible = (st === 'repair');
+  refreshDevice();
+  panelForStage();
+  persist();
+}
+
+function panelForStage() {
+  var j = S.job;
+  if (!j) { setPanel(''); return; }
+  if (j.stage === 'clean') {
+    var pc = Math.round((1 - j.dirt) * 100);
+    setPanel('<div class="t">1. Очистка</div><div class="s">Води пальцем (мышью) по устройству, чтобы стереть грязь и пыль. Чем чище, тем выше оплата.</div>' +
+      '<div class="bar"><i id="pb" style="width:' + pc + '%"></i></div>' +
+      '<div class="row"><button class="b main" id="nxt">' + (j.dirt <= 0.15 ? 'Дальше: открыть корпус →' : 'Пропустить (минус к оплате) →') + '</button></div>');
+    $('nxt').onclick = function () { setStage('open'); };
+  } else if (j.stage === 'open') {
+    setPanel('<div class="t">2. Открой корпус</div><div class="s">Выкрути все 4 винта на крышке: нажимай на них. Выкручено: ' + j.screws + ' / 4.</div>');
+  } else if (j.stage === 'repair') {
+    if (!selected) {
+      setPanel('<div class="t">3. Поиск поломки</div><div class="s">Нажми на деталь на плате: осмотри, измерь мультиметром, а потом почини пайкой, заменой или чисткой.' +
+        (S.upg.meter ? ' Мультиметр Pro подсвечивает результат цветом.' : ' Сравнивай показания с нормой.') + '</div>' +
+        '<div class="row"><button class="b main" id="test">▶ Собрать и включить</button></div>');
+      $('test').onclick = testPower;
+    } else {
+      partPanel();
+    }
+  }
+}
+
+var lastRead = null;
+function partPanel(msg) {
+  var p = selected.userData.part;
+  var chance = Math.round(C.solderChance(S, p) * 100);
+  setPanel('<div class="t">' + p.name + '</div><div class="s">Осмотр: ' + C.inspectNote(p) + '</div>' +
+    (lastRead ? '<div class="read ' + (lastRead.flag || '') + '">🔬 ' + lastRead.text + '</div>' : '') +
+    (msg ? '<div class="read">' + msg + '</div>' : '') +
+    '<div class="row"><button class="b" id="a1">🔬 Измерить</button><button class="b" id="a2">🔥 Паять (' + chance + '%)</button>' +
+    '<button class="b" id="a3">🛒 Купить (−$' + C.buyPrice(p) + ')</button><button class="b" id="a4">🧽 Почистить</button></div>' +
+    '<div class="row" style="margin-top:7px"><button class="b" id="back">← К плате</button><button class="b main" id="test">▶ Включить</button></div>');
+  $('a1').onclick = actMeasure; $('a2').onclick = actSolder; $('a3').onclick = actBuy; $('a4').onclick = actClean;
+  $('back').onclick = function () { selected = null; marker.visible = false; lastRead = null; panelForStage(); };
+  $('test').onclick = testPower;
+}
+
+function selectPart(g) {
+  selected = g; lastRead = null;
+  var wp = new THREE.Vector3();
+  g.getWorldPosition(wp);
+  marker.position.set(wp.x, wp.y + 0.03, wp.z);
+  marker.visible = true;
+  partPanel();
+}
+
+function afterAction(res, partMesh) {
+  hud(); persist();
+  refreshPart(partMesh);
+  toast(res.msg, res.fixed ? true : (res.ok ? undefined : false));
+  if (res.spark || res.fixed) {
+    var wp = new THREE.Vector3(); partMesh.getWorldPosition(wp); wp.y += 0.15;
+    burst(wp, res.fixed ? 0x6bff8a : 0xffa030);
+  }
+  partPanel(res.msg);
+}
+function actMeasure() {
+  var p = selected.userData.part;
+  lastRead = C.measure(S, p);
+  partPanel();
+}
+function actSolder() { afterAction(C.doSolder(S, selected.userData.part, rng), selected); }
+function actBuy() { lastRead = null; afterAction(C.doBuy(S, selected.userData.part), selected); }
+function actClean() { lastRead = null; afterAction(C.doClean(S, selected.userData.part), selected); }
+
+/* ---------- проверка включением ---------- */
+function openLid(open) {
+  dev.lidOpen = open;
+  if (open) dev.lidGoal.set(dev.W * 0.95 + 0.4, 0.06, 0.2);
+  else dev.lidGoal.set(0, dev.H + 0.06, 0);
+}
+function testPower() {
+  var j = S.job;
+  selected = null; marker.visible = false; lastRead = null;
+  setPanel('');
+  dev.partsGroup.visible = false;
+  openLid(false);
+  dev.dirt.visible = false;
+  setTimeout(function () {
+    var left = C.remaining(j);
+    if (left === 0) {
+      dev.led.material.color.setHex(0x4cd36b);
+      var pay = C.payout(j);
+      var find = j.find;
+      var sc = j.spent;
+      C.finishJob(S, rng);
+      hud(); persist(); jobCard();
+      showModal('✅ Работает!', 'Заказ выполнен. Оплата: <b>$' + pay + '</b>' + (sc ? ' (на детали потрачено $' + sc + ')' : '') +
+        (find ? '<br>🎁 Нашёл внутри: <b>' + find.name + '</b> (≈$' + find.value + ')' : '') +
+        '<br><span class="dim">Всего заказов выполнено: ' + S.done + '</span>',
+        [{ t: 'К заказам', main: true, f: function () { hideModal(); disposeDevice(); showMenu('jobs'); } }]);
+    } else {
+      dev.led.material.color.setHex(0xff3a2a);
+      showModal('❌ Не включается', 'Что-то всё ещё неисправно' + (j.nFaults > 1 ? ' (поломок было несколько)' : '') + '. Открой корпус и продолжи искать.',
+        [{ t: 'Продолжить', main: true, f: function () { hideModal(); openLid(true); dev.partsGroup.visible = true; setStage('repair'); } }]);
+    }
+  }, 900);
+}
+
+/* ---------- модальные окна и меню ---------- */
+function showModal(title, html, btns) {
+  var box = $('box');
+  box.innerHTML = '<h2>' + title + '</h2><div style="font-size:15px;line-height:1.5;margin-bottom:12px">' + html + '</div><div class="row" id="mb"></div>';
+  btns.forEach(function (b) {
+    var el = document.createElement('button');
+    el.className = 'b' + (b.main ? ' main' : '') + (b.danger ? ' danger' : '');
+    el.textContent = b.t; el.onclick = b.f;
+    $('mb').appendChild(el);
+  });
+  $('overlay').style.display = 'flex';
+}
+function hideModal() { $('overlay').style.display = 'none'; }
+
+var menuTab = 'jobs';
+function showMenu(tab) {
+  if (tab) menuTab = tab;
+  var h = '<div class="tabs">' +
+    ['jobs:📋 Заказы', 'shop:🛠️ Магазин', 'finds:🎁 Находки', 'more:⚙️'].map(function (t) {
+      var a = t.split(':'); return '<button data-t="' + a[0] + '" class="' + (menuTab === a[0] ? 'on' : '') + '">' + a[1] + '</button>';
+    }).join('') + '</div>';
+  if (menuTab === 'jobs') {
+    if (S.job) {
+      h += '<h2>Текущий заказ</h2><div class="card"><div class="ic">' + S.job.icon + '</div><div class="in"><b>' + S.job.devName + '</b><br>' + S.job.note + '</div></div>' +
+        '<div class="row"><button class="b main" data-a="resume">Вернуться к работе</button><button class="b danger" data-a="abandon">Отказаться</button></div>';
+    } else {
+      h += '<h2>Заказы на день ' + S.day + '</h2>';
+      S.offers.forEach(function (o) {
+        h += '<div class="card"><div class="ic">' + o.icon + '</div><div class="in"><b>' + o.devName + '</b><br>«' + o.note + '»<br>' +
+          'Оплата: <b>$' + o.reward + '</b> · ' + (o.nFaults > 1 ? '⭐⭐ сложный' : '⭐ обычный') + '</div>' +
+          '<button data-job="' + o.id + '">Взять</button></div>';
+      });
+      h += '<div class="row"><button class="b" data-a="nextday">Следующий день (новые заказы)</button></div>';
+    }
+  } else if (menuTab === 'shop') {
+    h += '<h2>Магазин инструментов</h2><div class="dim" style="margin-bottom:8px">Деньги: $' + S.money + '</div>';
+    Object.keys(C.UPGRADES).forEach(function (k) {
+      var u = C.UPGRADES[k], pr = C.upgradePrice(S, k);
+      h += '<div class="card"><div class="ic">' + (k === 'iron' ? '🔥' : '🔬') + '</div><div class="in"><b>' + u.name + '</b> · ур. ' + S.upg[k] + '/' + u.prices.length + '<br>' + u.desc +
+        (k === 'iron' ? '<br>Сейчас шанс пайки: ' + Math.round((0.3 + 0.05 * S.upg.iron) * 100) + '%' : '') + '</div>' +
+        '<button data-up="' + k + '" ' + (pr === null || S.money < pr ? 'disabled' : '') + '>' + (pr === null ? 'Макс.' : '$' + pr) + '</button></div>';
+    });
+    h += '<div class="dim">Детали покупаются прямо во время ремонта.</div>';
+  } else if (menuTab === 'finds') {
+    h += '<h2>Находки из техники</h2>';
+    if (!S.inv.length) h += '<div class="dim">Пока пусто. Иногда внутри старой техники лежит что-то ценное.</div>';
+    else {
+      var sum = 0;
+      S.inv.forEach(function (i) { sum += i.value; h += '<div class="card"><div class="in"><b>' + i.name + '</b><br>≈ $' + i.value + '</div></div>'; });
+      h += '<div class="row"><button class="b main" data-a="sell">Продать всё за $' + sum + '</button></div>';
+    }
+  } else {
+    h += '<h2>Настройки</h2><div class="dim" style="margin-bottom:10px">Выполнено заказов: ' + S.done + '</div>' +
+      '<div class="row"><button class="b danger" data-a="reset">Сбросить прогресс</button></div>';
+  }
+  h += '<div class="row" style="margin-top:10px"><button class="b" data-a="close">Закрыть</button></div>';
+  $('box').innerHTML = h;
+  $('overlay').style.display = 'flex';
+  var bx = $('box');
+  [].forEach.call(bx.querySelectorAll('[data-t]'), function (b) { b.onclick = function () { showMenu(b.getAttribute('data-t')); }; });
+  [].forEach.call(bx.querySelectorAll('[data-job]'), function (b) { b.onclick = function () { beginJob(parseInt(b.getAttribute('data-job'), 10)); }; });
+  [].forEach.call(bx.querySelectorAll('[data-up]'), function (b) {
+    b.onclick = function () { var r = C.buyUpgrade(S, b.getAttribute('data-up')); toast(r.msg, r.ok); hud(); persist(); showMenu(); };
+  });
+  [].forEach.call(bx.querySelectorAll('[data-a]'), function (b) {
+    b.onclick = function () {
+      var a = b.getAttribute('data-a');
+      if (a === 'close' || a === 'resume') { hideModal(); }
+      else if (a === 'nextday') { C.nextDay(S, rng); persist(); hud(); showMenu(); }
+      else if (a === 'abandon') { C.abandonJob(S, rng); disposeDevice(); setPanel(''); jobCard(); persist(); showMenu('jobs'); }
+      else if (a === 'sell') { var s = C.sellAll(S); toast('Продано находок на $' + s, true); hud(); persist(); showMenu(); }
+      else if (a === 'reset') { C.reset(window.localStorage); S = C.newState(); C.refillOffers(S, rng); disposeDevice(); setPanel(''); jobCard(); hud(); persist(); showMenu('jobs'); }
+    };
+  });
+}
+
+function beginJob(id) {
+  if (!C.startJob(S, id)) return;
+  hideModal();
+  resumeJob();
+  persist();
+}
+function resumeJob() {
+  var j = S.job;
+  buildDevice(j);
+  var st = j.stage;
+  if (st === 'repair') {
+    dev.lidOpen = true; dev.lid.position.set(dev.W * 0.95 + 0.4, 0.06, 0.2); dev.lidGoal.copy(dev.lid.position);
+    dev.screws.forEach(function (s) { s.visible = false; });
+  } else {
+    dev.screws.forEach(function (s, i) { s.visible = i >= j.screws; });
+  }
+  jobCard(); hud();
+  setStage(st);
+}
+
+/* ---------- ввод ---------- */
+var raycaster = new THREE.Raycaster();
+var ndc = new THREE.Vector2();
+function ray(x, y) {
+  ndc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+}
+function hitDevice(x, y) {
+  if (!dev) return false;
+  ray(x, y);
+  return raycaster.intersectObjects([dev.body, dev.lidMesh], false).length > 0;
+}
+function tap(x, y) {
+  if (!S.job || !dev || $('overlay').style.display === 'flex') return;
+  ray(x, y);
+  if (S.job.stage === 'open') {
+    var hits = raycaster.intersectObjects(dev.screws.filter(function (s) { return s.visible; }), false);
+    if (hits.length) {
+      hits[0].object.visible = false;
+      S.job.screws++;
+      var wp = new THREE.Vector3(); hits[0].object.getWorldPosition(wp);
+      burst(wp, 0xcfd6e0);
+      if (S.job.screws >= 4) {
+        toast('Корпус открыт!', true);
+        openLid(true);
+        C.rollFind(S, rng);
+        setTimeout(function () { setStage('repair'); }, 600);
+      } else panelForStage();
+      persist();
+    }
+  } else if (S.job.stage === 'repair') {
+    var hs = raycaster.intersectObjects(dev.partsGroup.children, true);
+    if (hs.length) {
+      var o = hs[0].object;
+      while (o && !(o.userData && o.userData.part)) o = o.parent;
+      if (o) selectPart(o);
+    }
+  }
+}
+function wipe(x, y) {
+  var j = S.job;
+  if (!j || j.stage !== 'clean' || !hitDevice(x, y)) return;
+  j.dirt = Math.max(0, j.dirt - 0.016);
+  dev.dirt.material.opacity = j.dirt * 0.7;
+  var pb = $('pb');
+  if (pb) pb.style.width = Math.round((1 - j.dirt) * 100) + '%';
+  if (j.dirt <= 0.15) { var n = $('nxt'); if (n && n.textContent.indexOf('Пропустить') === 0) n.textContent = 'Дальше: открыть корпус →'; }
+}
+
+var ptrs = {}, mode = null, down = null, pinch0 = 0;
+canvas.addEventListener('pointerdown', function (e) {
+  canvas.setPointerCapture(e.pointerId);
+  ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
+  var ids = Object.keys(ptrs);
+  if (ids.length === 2) {
+    var a = ptrs[ids[0]], b = ptrs[ids[1]];
+    pinch0 = Math.hypot(a.x - b.x, a.y - b.y); mode = 'pinch';
+  } else {
+    down = { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 };
+    mode = (S.job && S.job.stage === 'clean' && hitDevice(e.clientX, e.clientY)) ? 'wipe' : 'orbit';
+  }
+});
+canvas.addEventListener('pointermove', function (e) {
+  var p = ptrs[e.pointerId];
+  if (!p) return;
+  var dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (mode === 'pinch') {
+    var ids = Object.keys(ptrs);
+    if (ids.length >= 2) {
+      var a = ptrs[ids[0]], b = ptrs[ids[1]];
+      var d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch0 > 0) { orbGoal.r = Math.min(9, Math.max(2.4, orbGoal.r * pinch0 / d)); }
+      pinch0 = d;
+    }
+    return;
+  }
+  if (down) down.moved += Math.abs(dx) + Math.abs(dy);
+  if (mode === 'wipe') wipe(e.clientX, e.clientY);
+  else if (mode === 'orbit') {
+    orb.theta -= dx * 0.008;
+    orb.phi = Math.min(1.45, Math.max(0.25, orb.phi - dy * 0.006));
+    orbGoal.phi = orb.phi;
+  }
+});
+function endPtr(e) {
+  var was = ptrs[e.pointerId];
+  delete ptrs[e.pointerId];
+  if (mode === 'pinch') { if (Object.keys(ptrs).length < 2) { mode = null; down = null; } return; }
+  if (was && down && down.moved < 10 && performance.now() - down.t < 500) tap(e.clientX, e.clientY);
+  mode = null; down = null;
+}
+canvas.addEventListener('pointerup', endPtr);
+canvas.addEventListener('pointercancel', endPtr);
+canvas.addEventListener('wheel', function (e) {
+  e.preventDefault();
+  orbGoal.r = Math.min(9, Math.max(2.4, orbGoal.r * (1 + e.deltaY * 0.001)));
+}, { passive: false });
+$('menuBtn').addEventListener('click', function () { showMenu(S.job ? 'jobs' : menuTab); });
+
+/* ---------- цикл ---------- */
+var clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  var dt = Math.min(clock.getDelta(), 0.05);
+  var k = 1 - Math.pow(0.002, dt);
+  if (mode !== 'orbit') orb.phi += (orbGoal.phi - orb.phi) * k * 0.6;
+  var rGoal = orbGoal.r + (orbGoal.rBase || 0);
+  orb.r += (rGoal - orb.r) * k;
+  orb.ty += (orbGoal.ty - orb.ty) * k;
+  if (!down) orb.theta += 0;
+  placeCamera();
+  if (dev) {
+    dev.lid.position.lerp(dev.lidGoal, Math.min(1, dt * 6));
+    dev.lid.rotation.y += ((dev.lidOpen ? 0.25 : 0) - dev.lid.rotation.y) * Math.min(1, dt * 6);
+  }
+  if (marker.visible) marker.rotation.z += dt * 2.5;
+  for (var i = sparks.length - 1; i >= 0; i--) {
+    var s = sparks[i];
+    s.life -= dt; s.v.y -= 4 * dt;
+    s.m.position.addScaledVector(s.v, dt);
+    if (s.life <= 0) { scene.remove(s.m); s.m.material.dispose(); sparks.splice(i, 1); }
+  }
+  renderer.render(scene, camera);
+}
+
+/* ---------- старт ---------- */
+resize();
+hud();
+placeCamera();
+if (S.job) { resumeJob(); }
+else { showMenu('jobs'); }
+loop();
+
+window.__game = { S: function () { return S; }, C: C, tap: tap, testPower: testPower, setStage: setStage, beginJob: beginJob,
+  select: function (i) { selectPart(dev.partsGroup.children[i]); }, dev: function () { return dev; } };
+})();
+</script>
+</body>
+</html>
