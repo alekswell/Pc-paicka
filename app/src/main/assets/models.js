@@ -566,10 +566,10 @@
 
   /* ======== Ноутбук MSI ======== */
   SPEC.laptop = {
-    W: 2.5, D: 1.7, H: 0.3, lift: 0.1, hasPose: true,
+    W: 2.5, D: 1.7, H: 0.5, lift: 0.0, hasPose: true,
     cam: { theta: 0.0, phi: 0.6, r: 6.2, ty: 0.2, tx: 0, tz: 0.2, cr: 5.4, cphi: 0.95 },
     chassis: function (g, dev) {
-      var W = 2.5, D = 1.7, H = 0.3, c = 0x131417;
+      var W = 2.5, D = 1.7, H = 0.5, c = 0x131417;
       boxWalls(g, W, D, H, c, { m: 0.2, r: 0.5 });
       /* порты и красные вентиляционные решётки */
       g.add(bx(0.03, 0.06, 0.1, 0x050505, {}, -W / 2, 0.15, 0.3)); g.add(bx(0.03, 0.05, 0.16, 0x050505, {}, -W / 2, 0.15, 0.1));
@@ -600,7 +600,7 @@
       for (var i = 0; i < 18; i++) { var s = bx(0.05, 0.01, 0.9, 0x08090b, {}, -1.0 + i * 0.12, 0.022, 0.1); s.rotation.y = 0.55; g.add(s); }
       [[-1, 1], [1, 1]].forEach(function (p) { g.add(bx(0.7, 0.012, 0.5, 0x090a0c, {}, p[0] * 0.78, 0.022, -0.4)); });
       for (var j = 0; j < 3; j++) { var rs = bx(0.18, 0.012, 0.03, 0xd02a2a, { e: 0x300404 }, -0.2 + j * 0.2, 0.024, 0.5); rs.rotation.y = 0.6; g.add(rs); }
-      return { g: g, f: [[-1.15, 0.02, -0.75, 'screw'], [1.15, 0.02, -0.75, 'screw'], [-1.15, 0.02, 0.75, 'screw'], [1.15, 0.02, 0.75, 'screw'], [0, 0.02, -0.75, 'screw'], [0, 0.02, 0.75, 'screw'], [-1.15, 0.02, 0, 'screw'], [1.15, 0.02, 0, 'screw']], home: V(0, 0.32, 0), tray: V(0.0, 0.03, 2.9) };
+      return { g: g, f: [[-1.15, 0.02, -0.75, 'screw'], [1.15, 0.02, -0.75, 'screw'], [-1.15, 0.02, 0.75, 'screw'], [1.15, 0.02, 0.75, 'screw'], [0, 0.02, -0.75, 'screw'], [0, 0.02, 0.75, 'screw'], [-1.15, 0.02, 0, 'screw'], [1.15, 0.02, 0, 'screw']], home: V(0, 0.52, 0), tray: V(0.0, 0.03, 2.9) };
     },
     board: { w: 2.2, d: 0.95, pcb: 0x1b5e3a, seed: 21, home: V(0, 0.11, -0.3), tray: V(0.2, 0.3, -2.7), fast: [[-1.0, 0.02, -0.4], [1.0, 0.02, -0.4], [-1.0, 0.02, 0.4], [1.0, 0.02, 0.4], [0, 0.02, -0.4], [0, 0.02, 0.4], [-0.5, 0.02, 0.4], [0.5, 0.02, 0.4]],
       top: [[-0.85, -0.15], [-0.5, 0.3], [0.5, 0.3], [0.85, -0.2], [-0.9, 0.35], [0.0, 0.38]], bottom: [[-0.5, 0], [0.1, -0.2], [0.6, 0.15]],
@@ -901,16 +901,16 @@
       dirt.position.set(0, (S.H + 0.14) / 2 - 0.01, 0);
     } dirt.userData.noTint = true; dirt.userData.isDirt = true;
     chassis.add(dirt); dev.dirt = dirt;
-    if (S.hasPose) dirt.position.y = 0.15;
 
     /* поведение анимации */
     dev.setPose = function (p) { dev.poseGoal = p; };
     dev.applyPose = function (p) {
       if (!S.hasPose) return;
       dev.pose = p;
-      root.rotation.z = Math.PI * (1 - p);
-      root.position.y = S.lift + (1 - p) * (S.H + 0.2);
-      if (dev.lid) dev.lid.rotation.x = -1.83 * (1 - p);
+      /* p=0: рабочее положение, нижняя крышка сверху; p=1: перевёрнут, клавиатура сверху, экран открыт */
+      root.rotation.z = Math.PI * p;
+      root.position.y = S.lift + p * (S.H + 0.06);
+      if (dev.lid) dev.lid.rotation.x = -1.83 * p;
     };
     dev.items_list = [coverItem].concat(Object.keys(dev.items).filter(function (k) { return k !== 'cover'; }).map(function (k) { return dev.items[k]; }));
     root.position.y = S.lift;
