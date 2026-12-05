@@ -42,6 +42,31 @@
     return function () { a = (a + 0x6D2B79F5) | 0; var t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
 
+
+  /* призма по выпуклому многоугольнику в плоскости XZ, от y0 до y1 */
+  function prism(poly, y0, y1, color, o) {
+    var area = 0, n = poly.length, i;
+    for (i = 0; i < n; i++) { var a = poly[i], b = poly[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
+    var P = area > 0 ? poly.slice().reverse() : poly.slice(); /* порядок для нормали +y */
+    var pos = [];
+    function tri(a, b, c) { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); }
+    for (i = 1; i < n - 1; i++) {
+      tri([P[0][0], y1, P[0][1]], [P[i][0], y1, P[i][1]], [P[i + 1][0], y1, P[i + 1][1]]);
+      tri([P[0][0], y0, P[0][1]], [P[i + 1][0], y0, P[i + 1][1]], [P[i][0], y0, P[i][1]]);
+    }
+    for (i = 0; i < n; i++) {
+      var p = P[i], q = P[(i + 1) % n];
+      tri([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]]);
+      tri([p[0], y0, p[1]], [q[0], y1, q[1]], [p[0], y1, p[1]]);
+    }
+    var g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    var mesh = new T.Mesh(g, mm(color, o));
+    mesh.material.side = T.DoubleSide;
+    return mesh;
+  }
+
   /* этикетка */
   function labelTex(lines, bg, fg, w, h) {
     return tex(w || 256, h || 128, function (c, W, H) {
@@ -600,29 +625,48 @@
   };
 
   /* ======== PS4 ======== */
+  /* план: параллелограмм (как у настоящей PS4), перед — z+ */
+  var PS_F = [-1.35, 0.55], PS_B = [-0.55, 1.35], PS_Z = 1.4;
+  function psPoly(t0, t1) { /* полоса между долями t0..t1 ширины */
+    var f0 = PS_F[0] + (PS_F[1] - PS_F[0]) * t0, f1 = PS_F[0] + (PS_F[1] - PS_F[0]) * t1;
+    var b0 = PS_B[0] + (PS_B[1] - PS_B[0]) * t0, b1 = PS_B[0] + (PS_B[1] - PS_B[0]) * t1;
+    return [[f0, PS_Z], [f1, PS_Z], [b1, -PS_Z], [b0, -PS_Z]];
+  }
   SPEC.console = {
-    W: 2.6, D: 2.8, H: 0.5, lift: 0,
+    W: 2.7, D: 2.8, H: 0.5, lift: 0, ledPos: [0.4, 0.12, 1.44],
+    dirtPoly: [[-1.4, 1.45], [0.6, 1.45], [1.4, -1.45], [-0.6, -1.45]],
     cam: { theta: 0.0, phi: 0.7, r: 7.0, ty: 0.2, tx: 0, tz: 0.3, cr: 6.6, cphi: 1.0 },
     chassis: function (g, dev) {
-      var W = 2.6, D = 2.8, H = 0.5, c = 0x14161a;
-      boxWalls(g, W, D, H, c, { m: 0.2, r: 0.55 }, 0.05);
-      /* перед: порты и надпись */
-      g.add(bx(0.1, 0.03, 0.04, 0x050505, {}, 0.4, 0.12, D / 2));
-      g.add(bx(0.1, 0.03, 0.04, 0x050505, {}, 0.6, 0.12, D / 2));
-      g.add(bx(1.4, 0.04, 0.03, 0x050505, {}, 0.5, 0.2, D / 2));
-      g.add(plateXY(0.5, 0.15, labelTex([{ t: 'PS4', y: 0.55, s: 0.7, c: '#4a4d54' }], '#14161a', '#4a4d54', 128, 64), 0.85, 0.35, D / 2 + 0.003));
-      g.add(bx(0.2, 0.03, 0.1, 0x050505, {}, -0.5, 0.12, -D / 2));
-      g.add(bx(0.8, 0.1, 0.03, 0x050505, {}, 0.3, 0.2, -D / 2));
+      var H = 0.5, c = 0x14161a;
+      g.add(prism(psPoly(0, 1), 0, 0.04, c, { m: 0.2, r: 0.6 }));
+      /* боковые стенки: наклонные вдоль сторон, перед и зад */
+      var L = Math.sqrt(0.8 * 0.8 + 2.8 * 2.8), ang = Math.atan2(0.8, 2.8);
+      var left = bx(0.05, H, L, c, { m: 0.2, r: 0.55 }, (PS_F[0] + PS_B[0]) / 2, H / 2, 0); left.rotation.y = -ang; g.add(left);
+      var right = bx(0.05, H, L, c, { m: 0.2, r: 0.55 }, (PS_F[1] + PS_B[1]) / 2, H / 2, 0); right.rotation.y = -ang; g.add(right);
+      g.add(bx(1.9, H, 0.05, c, { m: 0.2, r: 0.55 }, (PS_F[0] + PS_F[1]) / 2, H / 2, PS_Z - 0.025));
+      g.add(bx(1.9, H, 0.05, c, { m: 0.2, r: 0.55 }, (PS_B[0] + PS_B[1]) / 2, H / 2, -PS_Z + 0.025));
+      /* нижняя половина корпуса — матовая, верхняя — глянцевая, между ними канавка */
+      g.add(bx(1.7, 0.02, 0.02, 0x050505, {}, -0.4, 0.27, PS_Z + 0.002));
+      /* перёд: щель привода, USB, кнопки */
+      g.add(bx(1.2, 0.035, 0.03, 0x050505, {}, -0.55, 0.33, PS_Z));
+      g.add(bx(0.1, 0.03, 0.04, 0x050505, {}, 0.1, 0.12, PS_Z));
+      g.add(bx(0.1, 0.03, 0.04, 0x050505, {}, 0.28, 0.12, PS_Z));
+      g.add(bx(0.07, 0.07, 0.03, 0x2a2d33, { r: 0.4 }, -1.0, 0.12, PS_Z));
+      g.add(bx(0.07, 0.07, 0.03, 0x2a2d33, { r: 0.4 }, -0.85, 0.12, PS_Z));
+      /* зад: HDMI, AUX, LAN, питание, решётка вентиляции */
+      [-0.2, 0.0, 0.2, 0.45, 0.7].forEach(function (x) { g.add(bx(0.14, 0.09, 0.03, 0x050505, {}, x + 0.35, 0.15, -PS_Z)); });
+      for (var i = 0; i < 9; i++) g.add(bx(0.7, 0.012, 0.03, 0x070709, {}, 0.1, 0.3 + i * 0.016, -PS_Z));
     },
     cover: function (dev) {
       var g = G();
-      var L = bx(1.25, 0.06, 2.8, 0x0b0c0e, { r: 0.12, m: 0.3 }, -0.675, 0, 0);
-      var R = bx(1.33, 0.06, 2.8, 0x1b1d22, { r: 0.85 }, 0.635, 0, 0);
-      g.add(L); g.add(R);
-      g.add(bx(0.02, 0.07, 2.8, 0x2a4cff, { e: 0x2a4cff }, -0.035, 0.004, 0));
+      /* две части крышки: глянцевая и матовая, граница — по диагонали */
+      g.add(prism(psPoly(0, 0.5), -0.03, 0.03, 0x0a0b0e, { r: 0.1, m: 0.35 }));
+      g.add(prism(psPoly(0.5, 1), -0.03, 0.02, 0x1d1f24, { r: 0.9 }));
+      var f = psPoly(0.495, 0.505); g.add(prism(f, -0.03, 0.035, 0x2a4cff, { e: 0x2a4cff }));
       g.children[2].userData.glow = true;
-      g.add(plateXZ(0.6, 0.2, labelTex([{ t: 'PS4', y: 0.55, s: 0.65, c: '#6a6d74' }], '#1b1d22', '#6a6d74', 128, 64), 0.8, 0.032, 1.1));
-      return { g: g, f: [[-1.1, 0.03, -1.25, 'screw'], [1.1, 0.03, -1.25, 'screw'], [0.0, 0.03, 1.25, 'screw']], home: V(0, 0.53, 0), tray: V(0, 0.03, 3.4) };
+      var pl = plateXZ(0.6, 0.22, labelTex([{ t: 'PS4', y: 0.55, s: 0.7, c: '#8b8f98' }], '#1d1f24', '#8b8f98', 128, 64), 0.55, 0.0215, -0.3);
+      pl.rotation.z = Math.atan2(0.8, 2.8) * -1; g.add(pl);
+      return { g: g, f: [[-0.2, 0.03, -1.15, 'screw'], [1.0, 0.03, -1.15, 'screw'], [-0.4, 0.03, 1.15, 'screw']], home: V(0, 0.53, 0), tray: V(0, 0.03, 3.4) };
     },
     board: { w: 1.4, d: 1.3, pcb: 0x1d3a2a, seed: 31, home: V(0.3, 0.07, -0.35), tray: V(-3.6, 0.3, 0.3), fast: [[-0.6, 0.02, -0.55], [0.6, 0.02, -0.55], [-0.6, 0.02, 0.55], [0.6, 0.02, 0.55], [0, 0.02, -0.55], [0, 0.02, 0.55], [-0.6, 0.02, 0]],
       top: [[-0.55, -0.4], [-0.55, 0.3], [0.5, 0.4], [0.55, -0.5], [0.0, 0.5], [-0.55, 0.0]], bottom: [[-0.3, 0], [0.3, -0.3], [0.4, 0.3]],
@@ -792,7 +836,7 @@
     /* светодиод */
     var led = new T.Mesh(new T.SphereGeometry(0.05, 8, 6), mm(0xff3a2a, { e: 0xff3a2a }));
     led.userData.glow = true; led.userData.noTint = true;
-    led.position.set(S.W / 2 - 0.22, S.H * 0.45, S.D / 2 + 0.04);
+    if (S.ledPos) led.position.set(S.ledPos[0], S.ledPos[1], S.ledPos[2]); else led.position.set(S.W / 2 - 0.22, S.H * 0.45, S.D / 2 + 0.04);
     chassis.add(led); dev.led = led;
 
     /* крышка */
@@ -849,8 +893,13 @@
 
     /* слой грязи */
     var dm = mm(0xffffff, { map: dirtTex(), a: 0.7, r: 1 });
-    var dirt = new T.Mesh(new T.BoxGeometry(S.W + 0.08, S.H + 0.14, S.D + 0.08), dm);
-    dirt.position.set(0, (S.H + 0.14) / 2 - 0.01, 0); dirt.userData.noTint = true; dirt.userData.isDirt = true;
+    var dirt;
+    if (S.dirtPoly) {
+      dirt = prism(S.dirtPoly, -0.01, S.H + 0.14, 0x5a4630, { a: 0.7, r: 1 });
+    } else {
+      dirt = new T.Mesh(new T.BoxGeometry(S.W + 0.08, S.H + 0.14, S.D + 0.08), dm);
+      dirt.position.set(0, (S.H + 0.14) / 2 - 0.01, 0);
+    } dirt.userData.noTint = true; dirt.userData.isDirt = true;
     chassis.add(dirt); dev.dirt = dirt;
     if (S.hasPose) dirt.position.y = 0.15;
 
